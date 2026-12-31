@@ -4,14 +4,22 @@ const ZX='https://cdn.jsdelivr.net/npm/barcode-detector@3.2.6/dist/iife/ponyfill
 let zx=null,zxAsked=false;
 function loadZxing(){if(zxAsked)return;zxAsked=true;loadScript(ZX,true).then(()=>{zx=new window.BarcodeDetectionAPI.BarcodeDetector({formats:['ean_13']})}).catch(()=>{zx=null;zxAsked=false})}
 async function readZxing(img){if(!zx)return [];try{return (await zx.detect(img)).map(c=>normalizeIsbn(c.rawValue)).filter(Boolean)}catch{zx=null;return []}}
+// Gedruckte ISBN ohne Strichcode: steht klein am Rand, daher unteres und oberes Drittel vergrößert lesen.
+async function printedIsbn(c,say){
+  for(const y of [.62,0]){const i=findIsbn((await ocr(draw(c,c.width,c.height,2400,[0,y,1,.38]),say,false,'11')).text);if(i)return i}
+  return '';
+}
 // Alle Strichcodes eines Fotos, ohne Texterkennung
 async function codesFromCanvas(c){
-  const l=[];for(const max of [2400,1600,1000]){l.push(...eanAll(pixels(draw(c,c.width,c.height,max))));await new Promise(r=>setTimeout(r))}
-  return [...new Set([...l,...await readZxing(c)])];
+  const l=[];for(const max of [3200,2000,1300]){l.push(...eanAll(pixels(draw(c,c.width,c.height,max))));await new Promise(r=>setTimeout(r))}
+  l.push(...await readZxing(c));
+  // Schief fotografierte, niedrige Strichcodes: leicht gedreht nochmals suchen.
+  if(!l.length){const k=draw(c,c.width,c.height,2000);for(const g of [-5,5,-10,10]){l.push(...eanAll(pixels(drehen(k,g))));if(l.length)break;await new Promise(r=>setTimeout(r))}}
+  return [...new Set(l)];
 }
 async function isbnsFromCanvas(c,say){
   const l=await codesFromCanvas(c);if(l.length)return l;
-  const i=findIsbn((await ocr(draw(c,c.width,c.height,2200),say)).text);return i?[i]:[];
+  const i=findIsbn((await ocr(draw(c,c.width,c.height,2200),say)).text)||await printedIsbn(c,say);return i?[i]:[];
 }
 // Liefert {isbns} | {foto:File} | null
 function scanCamera(){

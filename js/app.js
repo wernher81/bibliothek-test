@@ -1,7 +1,8 @@
 'use strict';
-const APP_VERSION='0.1.4';
+const APP_VERSION='0.1.6';
+const SPRACHEN={ger:'Deutsch',eng:'Englisch',fre:'Französisch',ita:'Italienisch',spa:'Spanisch',dut:'Niederländisch',cze:'Tschechisch',hun:'Ungarisch',lat:'Latein'};
 const $=id=>document.getElementById(id),main=$('main');
-const ARTEN={buch:'Buch',hoerbuch:'Hörbuch',ebook:'E-Book'},ORT={raum:'Raum',regal:'Regal',fach:'Fach',digital:'Digitaler Ort'},FOTO={ruecken:'Buchrücken',hinten:'Rückseite',titelseite:'Titelseite',weiteres:'Weiteres Foto'},STATUS={gelesen:'Gelesen',begonnen:'Begonnen',geplant:'Geplant'};
+const ARTEN={buch:'Buch',hoerbuch:'Hörbuch',ebook:'E-Book'},ORT={raum:'Raum',regal:'Regal',fach:'Fach',digital:'Digitaler Ort'},FOTO={ruecken:'Buchrücken',hinten:'Rückseite',titelseite:'Titelseite',weiteres:'Weiteres Foto'},STATUS={gelesen:'Gelesen',nicht:'Nicht gelesen',begonnen:'Begonnen',geplant:'Geplant'};
 const GENRES=['Roman','Krimi','Fantasy','Science-Fiction','Kinderbuch','Jugendbuch','Biografie','Geschichte','Sachbuch','Ratgeber','Kochbuch','Reise','Lyrik','Comic','Schulbuch'];
 function h(tag,attrs,...kids){
   const e=document.createElement(tag);
@@ -43,7 +44,7 @@ function filtered(){
   const rows=live('titel').map(t=>({t,ex:by.get(t.id)||[],le:reads.get(t.id)||[]})).filter(({t,ex,le})=>{
     if(orte&&!ex.some(e=>orte.has(e.ortId))||F.ort==='-'&&!ex.some(e=>!get('orte',e.ortId)))return false;
     if(F.art&&!ex.some(e=>e.art===F.art)||F.genre&&!t.genre?.includes(F.genre))return false;
-    if(F.lesen==='ungelesen'?le.some(l=>l.status==='gelesen'):F.lesen&&!le.some(l=>l.status===F.lesen))return false;
+    if(F.lesen==='leer'?le.length:F.lesen==='ungelesen'?le.some(l=>l.status==='gelesen'):F.lesen&&!le.some(l=>l.status===F.lesen))return false;
     if(!words.length)return true;
     const hay=fold([t.titel,t.untertitel,t.autoren?.join(' '),t.reihe,t.genre?.join(' '),t.schlagwoerter?.join(' '),t.notiz,...ex.map(e=>[e.isbn,e.verlag,pathOf(e.ortId)].join(' '))].join(' '));
     return words.every(w=>hay.includes(w));
@@ -70,7 +71,7 @@ function viewBooks(){
   out.push(h('input',{type:'search',placeholder:'Titel, Autor, ISBN, Ort …','aria-label':'Bücher suchen',value:F.q,oninput:e=>{F.q=e.target.value;fill()}}),
     h('details',{open:!!(F.ort||F.art||F.genre||F.lesen)},sum,h('div',{class:'two'},
       field('Ort',sel('ort',[...placeOptions('Alle Orte'),o('-','Ohne Ort')])),field('Art',sel('art',[o('','Alle'),...Object.entries(ARTEN).map(([k,v])=>o(k,v))])),
-      field('Genre',sel('genre',[o('','Alle'),...genres.map(g=>o(g,g))])),field('Gelesen',sel('lesen',[o('','Alle'),o('gelesen','Gelesen'),o('ungelesen','Noch nicht gelesen'),o('begonnen','Begonnen'),o('geplant','Geplant')]))),
+      field('Genre',sel('genre',[o('','Alle'),...genres.map(g=>o(g,g))])),field('Gelesen',sel('lesen',[o('','Alle'),o('gelesen','Gelesen'),o('nicht','Nicht gelesen'),o('begonnen','Begonnen'),o('geplant','Geplant'),o('leer','Nichts eingetragen'),o('ungelesen','Alle ungelesenen')]))),
       field('Sortierung',sel('sort',[o('neu','Zuletzt erfasst'),o('titel','Titel'),o('autor','Autor'),o('ort','Ort')])),reset),count,list);
   mark();fill();return out;
 }
@@ -95,7 +96,7 @@ function viewAdd(){
 }
 async function startScan(){const r=await scanCamera();if(r?.isbns)await gotIsbns(r.isbns);else if(r?.foto)await isbnPhoto(r.foto)}
 async function isbnPhoto(file){
-  const r=await working('Foto wird geprüft …',async()=>{const c=await fileToCanvas(file);return {c,isbns:await isbnsFromCanvas(c,busy)}});
+  const r=await working('Foto wird geprüft …',async()=>{const c=await fileToCanvas(file,3200);return {c,isbns:await isbnsFromCanvas(c,busy)}});
   if(!r)return;if(r.isbns.length)return gotIsbns(r.isbns);
   const a=await ask('Keine ISBN gefunden','Fotografiere näher und gerade, oder erfasse das Buch ohne ISBN.',[['Ohne ISBN weiter','ohne','main'],['Schließen',null]]);
   if(a==='ohne')await noIsbnCanvas(r.c);
@@ -135,16 +136,16 @@ async function noIsbnCanvas(c){
 }
 // Erkannte Zeilen den Feldern zuordnen
 const ZIELE={titel:'Titel',autor:'Autor',untertitel:'Untertitel',verlag:'Verlag',notiz:'Notiz'};
-function assignLines(zeilen){
+function assignLines(zeilen,hinweis=''){
   return new Promise(done=>{
-    let ziel='titel',out=null;const top=[...zeilen].sort((a,b)=>b.h-a.h).slice(0,14).sort((a,b)=>a.y-b.y),wahl={},val={},feld={},tabs={};
+    let ziel='titel',out=null;const gross=Math.max(...zeilen.map(z=>z.h)),top=zeilen.filter(z=>(z.text.match(/\p{L}/gu)||[]).length>2||z.h>gross*.5).sort((a,b)=>b.h-a.h).slice(0,14).sort((a,b)=>a.y-b.y),wahl={},val={},feld={},tabs={};
     for(const [k,t] of Object.entries(ZIELE)){wahl[k]=[];val[k]=h('input',{'aria-label':t,placeholder:t});feld[k]=field(t,val[k]);tabs[k]=h('button',{type:'button',onclick:()=>{ziel=k;paint()}},t)}
     const btns=top.map(z=>h('button',{type:'button',onclick:()=>{const da=wahl[ziel].includes(z);for(const k in wahl)if(wahl[k].includes(z)){wahl[k]=wahl[k].filter(x=>x!==z);fuell(k)}if(!da){wahl[ziel].push(z);fuell(ziel)}paint()}},z.text));
     const fuell=k=>{val[k].value=wahl[k].map(x=>x.text).join(k==='autor'?'; ':' ')};
     // Titel und Autor sind immer zu sehen, die anderen Felder nur bei Bedarf.
     const paint=()=>{for(const k in tabs){tabs[k].setAttribute('aria-pressed',k===ziel);feld[k].hidden=!(k==='titel'||k==='autor'||k===ziel||val[k].value)}btns.forEach((b,i)=>b.setAttribute('aria-pressed',wahl[ziel].includes(top[i])))};
     paint();
-    dialog('Text zuordnen',[h('p',{class:'muted'},'Wähle ein Feld und tippe die passenden Zeilen an. Lesefehler kannst du gleich ausbessern.'),h('div',{class:'chips'},Object.values(tabs)),h('div',{class:'lines',style:'margin-top:10px'},btns),Object.values(feld)],
+    dialog('Text zuordnen',[hinweis&&h('p',{class:'hinweis'},hinweis),h('p',{class:'muted'},'Wähle ein Feld und tippe die passenden Zeilen an. Lesefehler kannst du gleich ausbessern.'),h('div',{class:'chips'},Object.values(tabs)),h('div',{class:'lines',style:'margin-top:10px'},btns),Object.values(feld)],
       [['Übernehmen',()=>{out=Object.fromEntries(Object.keys(ZIELE).map(k=>[k,val[k].value.trim()]))},'main'],['Nichts übernehmen',()=>{}]],()=>done(out&&Object.values(out).some(Boolean)?out:null));
   });
 }
@@ -157,7 +158,7 @@ function applyText(t,e,p){
 const fotoUrl=async f=>f.bild?f.url||=URL.createObjectURL(new Blob([f.bild.daten],{type:f.bild.typ})):imageUrl(f.bildId);
 const fotosOf=d=>d.fotos||=(d.e.fotos||[]).map(f=>({...f}));
 async function addPhoto(file){
-  const d=draft;loadZxing();const c=await working('Foto wird geladen …',()=>fileToCanvas(file)),cut=c&&await cropDialog(c);if(!cut||draft!==d)return;
+  const d=draft;loadZxing();const c=await working('Foto wird geladen …',()=>fileToCanvas(file,3200)),cut=c&&await cropDialog(c,3200);if(!cut||draft!==d)return;
   const bild=await working('Bild wird gespeichert …',()=>canvasToImage(cut,'Eigenes Foto',1800));if(!bild)return;
   const l=fotosOf(d),art=['ruecken','hinten','titelseite'].find(k=>!l.some(f=>f.art===k))||'weiteres',f={bildId:bild.id,art:Math.max(cut.width,cut.height)>3*Math.min(cut.width,cut.height)?'ruecken':art==='ruecken'?'hinten':art,bild};
   l.push(f);render(true);
@@ -208,10 +209,11 @@ async function photoText(c){
   };
   const codes=await working('Strichcode wird gesucht …',()=>codesFromCanvas(c));if(!codes||draft!==d)return;
   if(codes.length&&await nimm(await pickIsbn(codes)))return;
-  const r=await working('Text wird gelesen …',()=>ocrGedreht(c,busy));if(!r||draft!==d)return;
-  if(!codes.length&&await nimm({isbn:findIsbn(r.text)}))return;
-  if(!r.zeilen.length){toast('Auf dem Foto wurde kein Text erkannt.');return}
-  const p=await assignLines(r.zeilen);if(p&&draft===d){applyText(t,e,p);d.hinweis='';render(true)}
+  const r=await working('Text wird gelesen …',async()=>{const o=await ocrGedreht(c,busy);return {...o,isbn:codes.length?'':findIsbn(o.text)||(Math.max(c.width,c.height)<2.2*Math.min(c.width,c.height)?await printedIsbn(c,busy):'')}});if(!r||draft!==d)return;
+  if(await nimm({isbn:r.isbn}))return;
+  const ohne=codes.length||r.isbn||e.isbn?'':'Auf diesem Foto wurde keine ISBN gefunden.';
+  if(!r.zeilen.length){toast(ohne||'Auf dem Foto wurde kein Text erkannt.');return}
+  const p=await assignLines(r.zeilen,ohne&&ohne+' Steht eine drauf, fotografiere sie näher. Sonst sieh vorne im Buch bei Verlag und Copyright nach. Buchclub-Ausgaben haben oft keine ISBN.');if(p&&draft===d){applyText(t,e,p);d.hinweis='';render(true)}
 }
 function photoSection(){
   const l=fotosOf(draft);
@@ -285,8 +287,8 @@ function viewBook(id){
     ...ex.map(e=>h('section',{},h('h2',{},ARTEN[e.art]+(ex.length>1&&e.jahr?' ('+e.jahr+')':'')),h('dl',{},row('Ort',pathOf(e.ortId)||'ohne Ort'),row('Eigentümer',get('personen',e.eigentuemerId)?.name),row('Verlag',[e.verlag,e.jahr].filter(Boolean).join(', ')),row('Umfang',e.umfang),row('ISBN',e.isbn),row('Zustand',e.zustand)),
       e.fotos?.length?h('div',{class:'fotos'},e.fotos.map(f=>{const b=h('button',{class:'thumb','aria-label':FOTO[f.art]+' groß anzeigen',onclick:()=>showPhoto(f)});imageUrl(f.bildId).then(u=>u&&b.replaceChildren(h('img',{src:u,alt:''})));return h('div',{},b,h('span',{},FOTO[f.art]))})):null,
       h('div',{class:'two'},h('button',{onclick:()=>{draft={neu:false,titelId:id,exemplarId:e.id,t:{...t,autoren:[...(t.autoren||[])]},e:{...e},bild:null};go('#/form')}},'Bearbeiten'),h('button',{onclick:()=>moveDialog(e)},'Umstellen')))),
-    h('section',{},h('h2',{},'Gelesen'),le.length?h('ul',{class:'list',style:'margin:0'},le.map(l=>h('li',{},h('div',{class:'place',style:'border:0'},h('p',{style:'flex:1;margin:10px 0'},(get('personen',l.personId)?.name||'Unbekannt')+': '+STATUS[l.status]+(l.datum?', '+fmt(l.datum):'')+(l.bewertung?', '+l.bewertung+' von 5 Sternen':'')),h('button',{onclick:()=>readDialog(id,l)},'Ändern'))))):h('p',{class:'muted'},'Noch nichts eingetragen.'),h('button',{onclick:()=>readDialog(id)},'Lesen eintragen')),
-    (t.reihe||t.schlagwoerter?.length||t.notiz||t.sprache)&&h('section',{},h('dl',{},row('Reihe',[t.reihe,t.band].filter(Boolean).join(', ')),row('Sprache',t.sprache),row('Schlagwörter',t.schlagwoerter?.join(', ')),row('Notiz',t.notiz))),
+    h('section',{},h('h2',{},'Gelesen'),le.length?h('ul',{class:'list',style:'margin:0'},le.map(l=>h('li',{},h('div',{class:'place',style:'border:0'},h('p',{style:'flex:1;margin:10px 0'},(get('personen',l.personId)?.name||'Unbekannt')+': '+STATUS[l.status]+(l.datum?', '+fmt(l.datum):'')+(l.bewertung?', '+l.bewertung+' von 5 Sternen':'')),h('button',{onclick:()=>readDialog(id,l)},'Ändern'))))):h('p',{class:'muted'},'Nichts eingetragen.'),h('button',{onclick:()=>readDialog(id)},'Lesen eintragen')),
+    (t.reihe||t.schlagwoerter?.length||t.notiz||t.sprache)&&h('section',{},h('dl',{},row('Reihe',[t.reihe,t.band].filter(Boolean).join(', ')),row('Sprache',SPRACHEN[t.sprache]||t.sprache),row('Schlagwörter',t.schlagwoerter?.join(', ')),row('Notiz',t.notiz))),
     h('a',{class:'btn main',href:'#/neu'},'Neues Buch erfassen'),h('button',{onclick:()=>openDraft({t:{...t},titelId:id})},'Dasselbe Buch noch einmal erfassen'),h('button',{class:'danger',onclick:()=>deleteBook(t,ex)},'Löschen')];
 }
 function moveDialog(e){const s=h('select',{value:get('orte',e.ortId)?e.ortId:''},placeOptions('Kein Ort'));dialog('Buch umstellen',[field('Neuer Ort',s)],[['Speichern',async()=>{await save([['exemplare',{...e,ortId:s.value}]]);render()},'main'],['Abbrechen',()=>{}]])}
@@ -298,13 +300,18 @@ async function deleteBook(t,ex){
   if(get('titel',t.id))render();else go('#/');
 }
 function readDialog(titelId,l){
-  let person=l?.personId||META.leser||'';const st=h('select',{value:l?.status||'gelesen'},Object.entries(STATUS).map(([k,v])=>h('option',{value:k},v)));
+  let person=l?.personId||META.leser||'';const st=h('select',{value:l?.status||'gelesen'},h('option',{value:''},'Nichts eingetragen'),Object.entries(STATUS).map(([k,v])=>h('option',{value:k},v)));
   const jahr=h('input',{inputmode:'numeric',maxlength:4,placeholder:'z. B. '+new Date().getFullYear(),value:l?.datum?.slice(0,4)||''}),tag=h('input',{type:'date',value:l?.datum?.length===10?l.datum:'',onchange:()=>{if(tag.value)jahr.value=tag.value.slice(0,4)}});
   const sterne=h('select',{value:String(l?.bewertung||'')},h('option',{value:''},'Keine Bewertung'),[1,2,3,4,5].map(n=>h('option',{value:n},n+' von 5')));
   if(!get('personen',person))person='';
-  dialog(l?'Leseangabe ändern':'Lesen eintragen',[field('Person',personSelect(person,'Bitte wählen',v=>{person=v})),field('Status',st),h('div',{class:'two'},field('Jahr (optional)',jahr),field('Genaues Datum',tag)),field('Bewertung (optional)',sterne)],[
-    ['Speichern',async()=>{if(!person){toast('Wähle zuerst eine Person.');return false}const j=jahr.value.trim();if(j&&!/^\d{4}$/.test(j)){toast('Das Jahr braucht vier Ziffern.');return false}
-      const datum=tag.value&&tag.value.startsWith(j||'x')?tag.value:j;await save([['lesungen',{...(l||{}),titelId,personId:person,status:st.value,datum,bewertung:Number(sterne.value)||0}]]);await setMeta('leser',person);render()},'main'],
+  // Jahr und Bewertung passen nur, wenn gelesen wurde oder wird.
+  const mehr=h('div',{},h('div',{class:'two'},field('Jahr (optional)',jahr),field('Genaues Datum',tag)),field('Bewertung (optional)',sterne)),zeig=()=>{mehr.hidden=!st.value||st.value==='nicht'};st.onchange=zeig;zeig();
+  dialog(l?'Leseangabe ändern':'Lesen eintragen',[field('Person',personSelect(person,'Bitte wählen',v=>{person=v})),field('Status',st),mehr],[
+    ['Speichern',async()=>{if(!st.value){if(l){await save([['lesungen',gone(l)]]);render()}return}
+      if(!person){toast('Wähle zuerst eine Person.');return false}const nicht=st.value==='nicht',andere=readsOf(titelId).filter(x=>x.personId===person&&x.id!==l?.id);
+      if(nicht&&andere.length){toast('Für '+get('personen',person).name+' gibt es schon einen Eintrag. Ändere diesen.');return false}
+      const j=nicht?'':jahr.value.trim();if(j&&!/^\d{4}$/.test(j)){toast('Das Jahr braucht vier Ziffern.');return false}
+      const datum=j&&tag.value.startsWith(j)?tag.value:j,alt=l||andere.find(x=>x.status==='nicht');await save([['lesungen',{...(alt||{}),titelId,personId:person,status:st.value,datum,bewertung:nicht?0:Number(sterne.value)||0}]]);await setMeta('leser',person);render()},'main'],
     ...(l?[['Eintrag löschen',async()=>{await save([['lesungen',gone(l)]]);render()},'danger']]:[]),['Abbrechen',()=>{}]]);
 }
 

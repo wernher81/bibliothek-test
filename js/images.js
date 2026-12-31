@@ -21,8 +21,8 @@ async function blobToImage(blob,quelle){return canvasToImage(await fileToCanvas(
 const loadScript=(u,cors)=>new Promise((ok,no)=>{const s=document.createElement('script');if(cors)s.crossOrigin='anonymous';s.src=u;s.onload=ok;s.onerror=()=>{s.remove();no(Error('Laden fehlgeschlagen'))};document.head.append(s)});
 let ocrWorker=null,ocrSay=()=>{};
 // Umschläge: Schrift örtlich vom Grund trennen und Rahmenlinien löschen, sonst liest Tesseract Kästen als Bild.
-function flatten(src,hell){
-  const c=draw(src,src.width,src.height,1000),x=c.getContext('2d',{willReadFrequently:true}),im=x.getImageData(0,0,c.width,c.height),d=im.data,W=c.width,H=c.height,n=W*H;
+function flatten(src,hell,max=1000){
+  const c=draw(src,src.width,src.height,max),x=c.getContext('2d',{willReadFrequently:true}),im=x.getImageData(0,0,c.width,c.height),d=im.data,W=c.width,H=c.height,n=W*H;
   const g=new Uint8Array(n),S=new Float64Array((W+1)*(H+1)),ink=new Uint8Array(n),weg=new Uint8Array(n),R=20;
   for(let i=0,k=0;i<n;i++,k+=4)g[i]=hell?255-Math.max(d[k],d[k+1],d[k+2]):Math.min(d[k],d[k+1],d[k+2]);
   for(let y=0;y<H;y++)for(let i=0,z=0;i<W;i++){z+=g[y*W+i];S[(y+1)*(W+1)+i+1]=S[y*(W+1)+i+1]+z}
@@ -38,7 +38,7 @@ function flatten(src,hell){
 }
 // umschlag: mehrere Durchgänge für verstreuten Text, je Stelle bleibt die beste Lesung.
 async function ocr(canvas,say,umschlag=false,modus='3'){
-  let nr=1;const von=umschlag?4:1;
+  let nr=1;const von=umschlag?7:1;
   ocrSay=m=>say?.(m.status==='recognizing text'?'Text wird gelesen: '+Math.round((nr-1+m.progress)/von*100)+' %':'Texterkennung wird vorbereitet …');
   const at=p=>new URL('vendor/tesseract/'+p,document.baseURI).href;
   if(!window.Tesseract)await loadScript(at('tesseract.min.js'));
@@ -54,15 +54,18 @@ async function ocr(canvas,say,umschlag=false,modus='3'){
     nr++;
   };
   await lauf(canvas,modus,35);
-  if(umschlag){await lauf(draw(canvas,canvas.width,canvas.height,1000),'11',60);await lauf(flatten(canvas),'11',60);await lauf(flatten(canvas,true),'11',60)}
-  const zeilen=[];
+  // Mehrere Größen: Je nach Schrift trifft einmal die eine, einmal die andere.
+  if(umschlag){for(const g of [700,1000,1200,1500])await lauf(flatten(canvas,false,g),'11',55);await lauf(draw(canvas,canvas.width,canvas.height,1200),'11',60);await lauf(flatten(canvas,true),'11',60)}
+  // Lesungen derselben Stelle sammeln, gleiche Texte bestärken einander.
+  const stellen=[],key=t=>fold(t).replace(/[^\p{L}\p{N}]/gu,'');
   for(const l of alle.sort((a,b)=>b.wert-a.wert)){
-    const da=zeilen.some(z=>Math.min(z.y1,l.y1)-Math.max(z.y,l.y)>.4*Math.min(z.h,l.h)&&Math.min(z.x1,l.x1)-Math.max(z.x,l.x)>.3*Math.min(z.x1-z.x,l.x1-l.x));
-    if(!da)zeilen.push(l);
+    const da=stellen.find(([z])=>Math.min(z.y1,l.y1)-Math.max(z.y,l.y)>.4*Math.min(z.h,l.h)&&Math.min(z.x1,l.x1)-Math.max(z.x,l.x)>.3*Math.min(z.x1-z.x,l.x1-l.x));
+    if(da)da.push(l);else stellen.push([l]);
   }
+  const zeilen=stellen.map(g=>{const sum={};for(const l of g)sum[key(l.text)]=(sum[key(l.text)]||0)+l.wert;return g.reduce((a,b)=>sum[key(b.text)]>sum[key(a.text)]?b:a)});
   return {text,zeilen};
 }
-const drehen=(c,grad)=>{const q=grad%180!==0,o=document.createElement('canvas');o.width=q?c.height:c.width;o.height=q?c.width:c.height;const x=o.getContext('2d',{willReadFrequently:true});x.translate(o.width/2,o.height/2);x.rotate(grad*Math.PI/180);x.drawImage(c,-c.width/2,-c.height/2);return o};
+const drehen=(c,grad)=>{const q=Math.abs(grad)%180===90,o=document.createElement('canvas');o.width=q?c.height:c.width;o.height=q?c.width:c.height;const x=o.getContext('2d',{willReadFrequently:true});x.translate(o.width/2,o.height/2);x.rotate(grad*Math.PI/180);x.drawImage(c,-c.width/2,-c.height/2);return o};
 // Schmale Fotos sind meist Buchrücken: Leserichtung in allen vier Lagen kurz probieren, dann gründlich lesen.
 async function ocrGedreht(canvas,say){
   let best=canvas;
@@ -74,26 +77,32 @@ async function ocrGedreht(canvas,say){
   }
   return ocr(draw(best,best.width,best.height,2000),say,true);
 }
-// Zuschneiden mit vier Ecken. Liefert Canvas oder null bei Abbruch.
-function cropDialog(src){
+// Buchrand vorschlagen, Ecken einzeln verschiebbar, danach entzerren. Liefert Canvas oder null bei Abbruch.
+function cropDialog(src,max=2400){
   return new Promise(done=>{
-    let cur=src,box=[.06,.04,.88,.92],drag=null;
-    const view=h('canvas',{class:'cropimg'}),frame=h('div',{class:'cropbox'}),wrap=h('div',{class:'cropwrap'},view,frame);
-    const corners=['nw','ne','sw','se'].map(k=>h('i',{class:'grip '+k,'data-k':k}));frame.append(...corners);
-    const paint=()=>{Object.assign(frame.style,{left:box[0]*100+'%',top:box[1]*100+'%',width:box[2]*100+'%',height:box[3]*100+'%'})};
-    const show=()=>{const s=draw(cur,cur.width,cur.height,1000);view.width=s.width;view.height=s.height;view.getContext('2d').drawImage(s,0,0);wrap.style.aspectRatio=s.width+'/'+s.height;wrap.style.maxWidth='min(100%, '+(52*s.width/s.height).toFixed(1)+'vh)';paint()};
-    wrap.onpointerdown=e=>{const r=wrap.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;drag={k:e.target.dataset.k||(e.target===frame?'move':''),x,y,b:[...box]};if(drag.k){wrap.setPointerCapture(e.pointerId);e.preventDefault()}else drag=null};
-    wrap.onpointermove=e=>{
-      if(!drag)return;const r=wrap.getBoundingClientRect(),dx=(e.clientX-r.left)/r.width-drag.x,dy=(e.clientY-r.top)/r.height-drag.y,m=.08;let [x,y,w,ht]=drag.b;
-      if(drag.k==='move'){x=Math.min(1-w,Math.max(0,x+dx));y=Math.min(1-ht,Math.max(0,y+dy))}
-      else{let x2=x+w,y2=y+ht;if(drag.k.includes('w'))x=Math.min(x2-m,Math.max(0,x+dx));else x2=Math.max(x+m,Math.min(1,x2+dx));if(drag.k.includes('n'))y=Math.min(y2-m,Math.max(0,y+dy));else y2=Math.max(y+m,Math.min(1,y2+dy));w=x2-x;ht=y2-y}
-      box=[x,y,w,ht];paint();
+    let cur=src,ecken,drag=null,out=null;
+    const view=h('canvas',{class:'cropimg'}),svg=document.createElementNS('http://www.w3.org/2000/svg','svg'),dunkel=document.createElementNS(svg.namespaceURI,'path'),linie=document.createElementNS(svg.namespaceURI,'path');
+    svg.setAttribute('viewBox','0 0 1 1');svg.setAttribute('preserveAspectRatio','none');svg.setAttribute('class','cropsvg');dunkel.setAttribute('class','dunkel');linie.setAttribute('class','linie');svg.append(dunkel,linie);
+    const grips=['links oben','rechts oben','rechts unten','links unten'].map((t,i)=>h('i',{class:'grip','data-k':i,'aria-label':'Ecke '+t})),lupe=h('canvas',{class:'lupe',width:240,height:240,hidden:true}),text=h('p',{class:'muted'}),wrap=h('div',{class:'cropwrap'},view,svg,grips,lupe);
+    const paint=()=>{const d='M'+ecken.map(e=>e.join(' ')).join('L')+'Z';dunkel.setAttribute('d','M0 0H1V1H0Z'+d);linie.setAttribute('d',d);grips.forEach((g,i)=>{g.style.left=ecken[i][0]*100+'%';g.style.top=ecken[i][1]*100+'%'})};
+    const show=()=>{
+      const s=draw(cur,cur.width,cur.height,1000);view.width=s.width;view.height=s.height;view.getContext('2d').drawImage(s,0,0);wrap.style.aspectRatio=s.width+'/'+s.height;wrap.style.maxWidth='min(100%, '+(52*s.width/s.height).toFixed(1)+'vh)';
+      let f=null;try{f=findBook(cur)}catch(e){console.error(e)}
+      // Etwas nach innen, damit kein Streifen vom Hintergrund bleibt
+      if(f){const m=[0,1].map(k=>f.ecken.reduce((a,e)=>a+e[k],0)/4);ecken=f.ecken.map(e=>e.map((v,k)=>m[k]+(v-m[k])*.99))}else ecken=[[.06,.04],[.94,.04],[.94,.96],[.06,.96]];
+      text.textContent=f?'Buch erkannt. Passt der Rahmen nicht, ziehe die Ecken zurecht. Schräge Fotos werden gerade gerückt.':'Der Buchrand wurde nicht erkannt. Ziehe die vier Ecken an den Rand des Buchs.';paint();
     };
-    wrap.onpointerup=wrap.onpointercancel=()=>{drag=null};
-    const d=dialog('Bild zuschneiden',[h('p',{class:'muted'},'Ziehe die Ecken an den Rand des Umschlags.'),wrap],[
-      ['Übernehmen',()=>{out=draw(cur,cur.width,cur.height,2400,box)},'main'],['Ganzes Bild',()=>{out=cur}],
-      ['Drehen',()=>{const c=document.createElement('canvas');c.width=cur.height;c.height=cur.width;const x=c.getContext('2d',{willReadFrequently:true});x.translate(c.width,0);x.rotate(Math.PI/2);x.drawImage(cur,0,0);cur=c;box=[.06,.04,.88,.92];show();return false}],
+    // Lupe, weil der Finger die Ecke verdeckt
+    const zoom=i=>{const [x,y]=ecken[i],c=lupe.getContext('2d'),r=cur.width*.07;c.fillStyle='#000';c.fillRect(0,0,240,240);c.drawImage(cur,x*cur.width-r,y*cur.height-r,2*r,2*r,0,0,240,240);c.strokeStyle='#fff';c.lineWidth=3;c.beginPath();c.moveTo(120,95);c.lineTo(120,145);c.moveTo(95,120);c.lineTo(145,120);c.stroke();lupe.className='lupe '+(x<.5?'rechts':'links')};
+    const konvex=e=>e.every((a,i)=>{const b=e[(i+1)%4],c=e[(i+2)%4];return (b[0]-a[0])*(c[1]-b[1])-(b[1]-a[1])*(c[0]-b[0])>.002});
+    const pos=e=>{const r=wrap.getBoundingClientRect();return [(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height]};
+    wrap.onpointerdown=e=>{const k=e.target.dataset?.k;if(k===undefined)return;const [x,y]=pos(e);drag={k:Number(k),dx:ecken[k][0]-x,dy:ecken[k][1]-y};wrap.setPointerCapture(e.pointerId);e.preventDefault();zoom(drag.k);lupe.hidden=false};
+    wrap.onpointermove=e=>{if(!drag)return;const [x,y]=pos(e),neu=ecken.map(v=>v);neu[drag.k]=[x+drag.dx,y+drag.dy].map(v=>Math.min(1,Math.max(0,v)));if(konvex(neu)){ecken=neu;paint();zoom(drag.k)}};
+    wrap.onpointerup=wrap.onpointercancel=()=>{drag=null;lupe.hidden=true};
+    dialog('Bild zuschneiden',[text,wrap],[
+      ['Übernehmen',()=>{out=straighten(cur,ecken,max)},'main'],['Ganzes Bild',()=>{out=cur}],
+      ['Drehen',()=>{cur=drehen(cur,90);show();return false}],
       ['Abbrechen',()=>{}]],()=>done(out));
-    let out=null;show();
+    show();
   });
 }
