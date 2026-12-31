@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION='0.1.3';
+const APP_VERSION='0.1.4';
 const $=id=>document.getElementById(id),main=$('main');
 const ARTEN={buch:'Buch',hoerbuch:'Hörbuch',ebook:'E-Book'},ORT={raum:'Raum',regal:'Regal',fach:'Fach',digital:'Digitaler Ort'},FOTO={ruecken:'Buchrücken',hinten:'Rückseite',titelseite:'Titelseite',weiteres:'Weiteres Foto'},STATUS={gelesen:'Gelesen',begonnen:'Begonnen',geplant:'Geplant'};
 const GENRES=['Roman','Krimi','Fantasy','Science-Fiction','Kinderbuch','Jugendbuch','Biografie','Geschichte','Sachbuch','Ratgeber','Kochbuch','Reise','Lyrik','Comic','Schulbuch'];
@@ -167,9 +167,26 @@ async function readPhoto(f){
   const c=await working('Foto wird geladen …',async()=>{const b=f.bild||await loadImage(f.bildId);if(!b?.daten)throw Error('Das Foto ist nicht vorhanden.');return fileToCanvas(new Blob([b.daten],{type:b.typ}))});
   if(c)await photoText(c);
 }
-// Bereits Eingetragenes bleibt stehen, nur leere Felder werden ergänzt.
+// Weicht der Titel zur ISBN ab, war womöglich das falsche Buch offen.
+function otherTitle(a,b){const k=s=>fold(s).replace(/[^\p{L}\p{N}]/gu,'');a=k(a);b=k(b);return !!a&&!!b&&!a.includes(b)&&!b.includes(a)}
+// Aus dem weiteren Exemplar ein eigenes Buch machen. Fotos, Ort und ISBN bleiben.
+function detach(d){
+  const alt=d.titelId&&copiesOf(d.titelId).some(x=>x.bildId&&x.bildId===d.e.bildId);d.titelId='';d.t=blankT();
+  Object.assign(d.e,pickE({}));if(alt)d.e.bildId='';
+}
+// Bereits Eingetragenes bleibt stehen, nur leere Felder werden ergänzt. Ausnahme: Die ISBN gehört zu einem anderen Titel.
 async function fillFrom(l,d){
-  const {t,e}=d;let n=0;
+  let n=0;
+  if(l.daten&&otherTitle(d.t.titel,l.daten.titel)){
+    const kopie=d.neu&&d.titelId,a=await ask('Anderer Titel',['Die ISBN gehört zu „'+l.daten.titel+'“'+(l.daten.autoren?.length?' von '+l.daten.autoren.join('; '):'')+'. Eingetragen ist „'+d.t.titel+'“.'],[[kopie?'Als neues Buch erfassen':'Angaben ersetzen','ersetzen','main'],['Titel behalten, nur Leeres ergänzen','leer']]);
+    if(a==='ersetzen'){
+      if(kopie)detach(d);
+      for(const [o,neu] of [[d.t,pickT(l.daten)],[d.e,pickE(l.daten)]])for(const k in neu)if(k!=='genre'||neu.genre.length)o[k]=neu[k];
+      if(l.cover&&!d.bild&&!d.e.bildId){d.bild=await blobToImage(l.cover,'Open Library').catch(()=>null);d.bildUrl=null}
+      d.hinweis='Die Angaben zur ISBN wurden übernommen. Prüfe sie.';return;
+    }
+  }
+  const {t,e}=d;
   if(l.daten)for(const [o,neu] of [[t,pickT(l.daten)],[e,pickE(l.daten)]])for(const k in neu)if(neu[k]?.length&&!o[k]?.length){o[k]=neu[k];n++}
   if(l.cover&&!d.bild&&!e.bildId){d.bild=await blobToImage(l.cover,'Open Library').catch(()=>null);d.bildUrl=null}
   d.hinweis=l.daten?n?'Leere Felder wurden ergänzt. Prüfe die Angaben.':'Die Buchdaten bringen nichts Neues, alle Felder sind schon ausgefüllt.':l.status==='offline'?'Keine Verbindung zu den Buchdatenbanken. Die ISBN ist eingetragen, lade die Daten später.':'Zur Nummer '+e.isbn+' wurden keine Daten gefunden. Prüfe die ISBN, oder suche mit Titel und Autor.';
@@ -222,7 +239,8 @@ function viewForm(){
   const setPic=async f=>{const c=await working('Bild wird geladen …',()=>fileToCanvas(f)),cut=c&&await cropDialog(c);if(!cut)return;const b=await working('Bild wird verkleinert …',()=>canvasToImage(cut,'Eigenes Foto'));if(b){draft.bild=b;draft.bildUrl=null;draft.hinweis='';render(true)}};
   const genreBox=h('div',{class:'chips'}),paintG=()=>{const all=[...new Set([...(t.genre||[]),...GENRES,...live('titel').flatMap(x=>x.genre||[])])];genreBox.replaceChildren(...all.map(g=>h('button',{type:'button','aria-pressed':String(!!t.genre?.includes(g)),onclick:()=>{t.genre=t.genre?.includes(g)?t.genre.filter(x=>x!==g):[...(t.genre||[]),g];paintG()}},g)),h('button',{type:'button',onclick:async()=>{const g=await promptText('Neues Genre','Bezeichnung');if(g){t.genre=[...new Set([...(t.genre||[]),g])];paintG()}}},'+ Neues Genre'))};paintG();
   const submit=async weiter=>{if(await saveDraft())if(weiter){go('#/neu');startScan()}};
-  return [h('h1',{},draft.neu?draft.titelId?'Weiteres Exemplar':'Neues Buch':'Buch bearbeiten'),draft.hinweis&&h('section',{},h('p',{style:'margin:0'},draft.hinweis)),
+  return [h('h1',{},draft.neu?draft.titelId?'Zweites Exemplar':'Neues Buch':'Buch bearbeiten'),draft.hinweis&&h('section',{},h('p',{style:'margin:0'},draft.hinweis)),
+    draft.neu&&draft.titelId&&h('section',{},h('p',{},'Du erfasst „'+(get('titel',draft.titelId)?.titel||t.titel)+'“ ein zweites Mal, etwa als andere Ausgabe oder Hörbuch.'),h('button',{type:'button',onclick:()=>{detach(draft);draft.hinweis='';render(true)}},'Nein, das ist ein anderes Buch')),
     h('form',{onsubmit:ev=>{ev.preventDefault();submit(false)}},
     h('section',{},h('div',{class:'head'},cover,h('div',{},h('h2',{},'Titelbild'),h('p',{class:'muted small'},hasPic?'Du kannst es jederzeit ersetzen.':'Foto vom Umschlag aufnehmen oder aus der Galerie wählen.'))),photoButtons(setPic),hasPic&&h('button',{type:'button',onclick:()=>{draft.bild=null;draft.bildUrl=null;e.bildId='';render(true)}},'Bild entfernen')),
     photoSection(),
@@ -269,7 +287,7 @@ function viewBook(id){
       h('div',{class:'two'},h('button',{onclick:()=>{draft={neu:false,titelId:id,exemplarId:e.id,t:{...t,autoren:[...(t.autoren||[])]},e:{...e},bild:null};go('#/form')}},'Bearbeiten'),h('button',{onclick:()=>moveDialog(e)},'Umstellen')))),
     h('section',{},h('h2',{},'Gelesen'),le.length?h('ul',{class:'list',style:'margin:0'},le.map(l=>h('li',{},h('div',{class:'place',style:'border:0'},h('p',{style:'flex:1;margin:10px 0'},(get('personen',l.personId)?.name||'Unbekannt')+': '+STATUS[l.status]+(l.datum?', '+fmt(l.datum):'')+(l.bewertung?', '+l.bewertung+' von 5 Sternen':'')),h('button',{onclick:()=>readDialog(id,l)},'Ändern'))))):h('p',{class:'muted'},'Noch nichts eingetragen.'),h('button',{onclick:()=>readDialog(id)},'Lesen eintragen')),
     (t.reihe||t.schlagwoerter?.length||t.notiz||t.sprache)&&h('section',{},h('dl',{},row('Reihe',[t.reihe,t.band].filter(Boolean).join(', ')),row('Sprache',t.sprache),row('Schlagwörter',t.schlagwoerter?.join(', ')),row('Notiz',t.notiz))),
-    h('button',{onclick:()=>openDraft({t:{...t},titelId:id})},'Weiteres Exemplar anlegen'),h('button',{class:'danger',onclick:()=>deleteBook(t,ex)},'Löschen')];
+    h('a',{class:'btn main',href:'#/neu'},'Neues Buch erfassen'),h('button',{onclick:()=>openDraft({t:{...t},titelId:id})},'Dasselbe Buch noch einmal erfassen'),h('button',{class:'danger',onclick:()=>deleteBook(t,ex)},'Löschen')];
 }
 function moveDialog(e){const s=h('select',{value:get('orte',e.ortId)?e.ortId:''},placeOptions('Kein Ort'));dialog('Buch umstellen',[field('Neuer Ort',s)],[['Speichern',async()=>{await save([['exemplare',{...e,ortId:s.value}]]);render()},'main'],['Abbrechen',()=>{}]])}
 async function deleteBook(t,ex){

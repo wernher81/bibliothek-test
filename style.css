@@ -34,3 +34,5 @@ dialog{width:min(100% - 20px,560px);max-height:calc(100dvh - 24px);overflow:auto
 .fotos{display:flex;flex-wrap:wrap;gap:12px;margin:14px 0 4px}.fotos>div{width:84px;text-align:center;font-size:13px;color:var(--muted)}.fotos .thumb{margin:0 auto 4px}.gross{display:block;max-width:100%;max-height:68dvh;margin:auto;border-radius:6px}
 /* Update-Hinweis unten über dem Menü: oben überdeckt ihn die Statusleiste des iPhones. */
 #update{position:fixed;left:0;right:0;bottom:calc(56px + env(safe-area-inset-bottom));z-index:4;border-top:1px solid var(--line)}#update:not([hidden])~main{padding-bottom:calc(176px + env(safe-area-inset-bottom))}#update:not([hidden])~#toast{bottom:calc(148px + env(safe-area-inset-bottom))}
+/* Als App am Home-Bildschirm: iOS zeichnet unter der Statusleiste weich, Überschriften brauchen Abstand. */
+@media(display-mode:standalone){body{padding-top:calc(env(safe-area-inset-top) + 24px)}}
