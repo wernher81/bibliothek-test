@@ -1,0 +1,21 @@
+'use strict';
+// Offline-Betrieb. Beim Veröffentlichen VERSION erhöhen (gleich wie APP_VERSION in js/app.js).
+const VERSION='0.1.0',CACHE='bibliothek-test-'+VERSION,EXTERN='bibliothek-extern-1';
+const FILES=['./','index.html','style.css','manifest.webmanifest','icon-180.png','icon-192.png','icon-512.png','js/isbn.js','js/barcode.js','js/sources.js','js/db.js','js/backup.js','js/images.js','js/scan.js','js/app.js',
+ 'vendor/tesseract/tesseract.min.js','vendor/tesseract/worker.min.js','vendor/tesseract/core/tesseract-core-lstm.wasm.js','vendor/tesseract/lang/deu.traineddata.gz'];
+self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(FILES.map(f=>new Request(f,{cache:'reload'}))))));
+self.addEventListener('activate',e=>e.waitUntil((async()=>{
+  // Nur eigene Zwischenspeicher aufräumen: ProjektFinanzen liegt unter derselben Adresse.
+  for(const k of await caches.keys())if(k.startsWith('bibliothek-test-')&&k!==CACHE)await caches.delete(k);
+  await self.clients.claim();
+})()));
+self.addEventListener('message',e=>{if(e.data==='aktualisieren')self.skipWaiting()});
+self.addEventListener('fetch',e=>{
+  const r=e.request,u=new URL(r.url);if(r.method!=='GET')return;
+  if(u.origin===location.origin){
+    if(!u.href.startsWith(self.registration.scope))return;
+    e.respondWith((async()=>{const c=await caches.open(CACHE);return await c.match(r.mode==='navigate'?'index.html':r,{ignoreSearch:true})||fetch(r)})());
+  }else if(/(^|\.)jsdelivr\.net$/.test(u.hostname)){
+    e.respondWith((async()=>{const c=await caches.open(EXTERN),hit=await c.match(r);if(hit)return hit;const n=await fetch(r);if(n.ok)c.put(r,n.clone());return n})());
+  }
+});

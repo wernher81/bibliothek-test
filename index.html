@@ -1,21 +1,11 @@
 <!DOCTYPE html>
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="robots" content="noindex"><title>Bibliothek: Testseite</title><link rel="icon" href="data:,">
+<meta name="robots" content="noindex"><title>Bibliothek TEST</title>
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-title" content="Bibliothek"><meta name="theme-color" content="#f4f5f2" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#141917" media="(prefers-color-scheme:dark)">
 <link rel="stylesheet" href="style.css"></head><body>
-<header><h1>Bibliothek</h1><p>Testseite für Strichcode, Buchdaten und Titelbilder</p></header>
-<main>
-<section aria-labelledby="hScan"><div class="row"><h2 id="hScan">Buch scannen</h2><span id="count" class="muted"></span></div>
-<div id="cam" hidden><video id="video" playsinline muted></video><div class="frame" aria-hidden="true"></div></div>
-<p id="status" role="status">Halte den Strichcode auf der Rückseite des Buches bereit.</p>
-<button id="scan" class="main">Kamera starten</button>
-<button id="stop" hidden>Kamera beenden</button>
-<label class="btn" for="photo">Foto der ISBN aufnehmen</label><input id="photo" type="file" accept="image/*" capture="environment" class="hide">
-<p class="muted small">Das Foto ist für Bücher ohne Strichcode, zum Beispiel vom Impressum.</p>
-<form id="manual"><label for="isbn">ISBN eintippen</label><div class="line"><input id="isbn" inputmode="text" autocomplete="off" placeholder="978…"><button>Suchen</button></div></form>
-</section>
-<section id="result" hidden aria-labelledby="hRes"><h2 id="hRes">Ergebnis</h2><div id="card"></div></section>
-<section id="sum" hidden aria-labelledby="hSum"><h2 id="hSum">Auswertung</h2><div id="table"></div><ul id="books"></ul>
-<button id="share" class="main">Auswertung teilen</button><button id="clear" class="danger">Test zurücksetzen</button></section>
-<p class="muted small">Fotos bleiben auf dem Gerät. An die Buchdatenbanken wird nur die ISBN gesendet. Beim ersten Scan wird ein zweiter Strichcode-Leser von jsdelivr.net geladen.</p>
-</main>
-<script src="isbn.js"></script><script src="barcode.js"></script><script src="sources.js"></script><script src="app.js"></script></body></html>
+<div id="update" class="banner" hidden><span>Neue Version bereit.</span><button id="doUpdate">Aktualisieren</button></div>
+<main id="main" tabindex="-1"><p class="muted">Bibliothek wird geladen …</p></main>
+<nav aria-label="Hauptmenü"><a href="#/">Bücher</a><a href="#/neu">Erfassen</a><a href="#/orte">Orte</a><a href="#/mehr">Mehr</a></nav>
+<div id="busy" role="status" hidden><p></p></div><div id="toast" role="status" hidden></div>
+<script src="js/isbn.js"></script><script src="js/barcode.js"></script><script src="js/sources.js"></script><script src="js/db.js"></script><script src="js/backup.js"></script><script src="js/images.js"></script><script src="js/scan.js"></script><script src="js/app.js"></script></body></html>
