@@ -45,14 +45,17 @@ function eanScanLine(v){
   const back=runs.slice().reverse();
   return eanFromRuns(back,dark?0:1);
 }
-function eanFromImage(img,step=0){
+const eanFromImage=(img,step)=>eanScan(img,step,false)[0]||'';
+const eanAll=img=>eanScan(img,0,true);
+// alle: ganzes Bild absuchen, weil auf Rückseiten oft mehrere Strichcodes kleben.
+function eanScan(img,step,alle){
   // Zwei übereinstimmende Zeilen nötig, damit Zufallstreffer ausscheiden.
-  const {width:w,height:h,data}=img,g=new Uint8Array(w*h),votes=new Map();
+  const {width:w,height:h,data}=img,g=new Uint8Array(w*h),votes=new Map(),hits=[];
   for(let i=0,j=0;i<g.length;i++,j+=4)g[i]=(data[j]*77+data[j+1]*150+data[j+2]*29)>>8;
-  const line=(len,at)=>{const v=new Float32Array(len);for(let i=0;i<len;i++)v[i]=at(i);const c=eanScanLine(v);if(!c)return '';const n=(votes.get(c)||0)+1;votes.set(c,n);return n>=2?c:''};
+  const line=(len,at)=>{const v=new Float32Array(len);for(let i=0;i<len;i++)v[i]=at(i);const c=eanScanLine(v);if(!c)return false;const n=(votes.get(c)||0)+1;votes.set(c,n);if(n===2)hits.push(c);return hits.length&&!alle};
   const s=step||Math.max(3,Math.round(h/90));
-  for(let y=2;y<h-2;y+=s){const o=y*w,c=line(w,i=>(g[o-w+i]+g[o+i]+g[o+w+i])/3);if(c)return c}
+  for(let y=2;y<h-2;y+=s){const o=y*w;if(line(w,i=>(g[o-w+i]+g[o+i]+g[o+w+i])/3))return hits}
   const sx=step||Math.max(3,Math.round(w/90));
-  for(let x=2;x<w-2;x+=sx){const c=line(h,i=>{const o=i*w+x;return (g[o-1]+g[o]+g[o+1])/3});if(c)return c}
-  return '';
+  for(let x=2;x<w-2;x+=sx){if(line(h,i=>{const o=i*w+x;return (g[o-1]+g[o]+g[o+1])/3}))return hits}
+  return hits;
 }

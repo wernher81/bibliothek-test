@@ -3,12 +3,17 @@
 const ZX='https://cdn.jsdelivr.net/npm/barcode-detector@3.2.6/dist/iife/ponyfill.min.js';
 let zx=null,zxAsked=false;
 function loadZxing(){if(zxAsked)return;zxAsked=true;loadScript(ZX,true).then(()=>{zx=new window.BarcodeDetectionAPI.BarcodeDetector({formats:['ean_13']})}).catch(()=>{zx=null;zxAsked=false})}
-async function readZxing(img){if(!zx)return '';try{for(const c of await zx.detect(img)){const i=normalizeIsbn(c.rawValue);if(i)return i}}catch{zx=null}return ''}
-async function isbnFromCanvas(c,say){
-  for(const max of [1600,2400,1000]){const i=eanFromImage(pixels(draw(c,c.width,c.height,max)));if(i)return i}
-  return await readZxing(c)||findIsbn((await ocr(draw(c,c.width,c.height,2200),say)).text);
+async function readZxing(img){if(!zx)return [];try{return (await zx.detect(img)).map(c=>normalizeIsbn(c.rawValue)).filter(Boolean)}catch{zx=null;return []}}
+// Alle Strichcodes eines Fotos, ohne Texterkennung
+async function codesFromCanvas(c){
+  const l=[];for(const max of [2400,1600,1000]){l.push(...eanAll(pixels(draw(c,c.width,c.height,max))));await new Promise(r=>setTimeout(r))}
+  return [...new Set([...l,...await readZxing(c)])];
 }
-// Liefert {isbn} | {foto:File} | null
+async function isbnsFromCanvas(c,say){
+  const l=await codesFromCanvas(c);if(l.length)return l;
+  const i=findIsbn((await ocr(draw(c,c.width,c.height,2200),say)).text);return i?[i]:[];
+}
+// Liefert {isbns} | {foto:File} | null
 function scanCamera(){
   loadZxing();
   return new Promise(done=>{
@@ -31,8 +36,8 @@ function scanCamera(){
         if(w){
           // Abwechselnd ganze Breite und vergrößerte Mitte: hilft bei kleinen Strichcodes.
           const c=n%2?draw(video,w,ht,1400,[.2,.25,.6,.5]):draw(video,w,ht,1280,[0,.2,1,.6]);
-          const isbn=eanFromImage(pixels(c))||(n%3===0?await readZxing(c):'');n++;
-          if(isbn&&on){out={isbn};navigator.vibrate?.(60);d.close();return}
+          let isbns=eanAll(pixels(c));if(!isbns.length&&n%3===0)isbns=await readZxing(c);n++;
+          if(isbns.length&&on){out={isbns};navigator.vibrate?.(60);d.close();return}
         }
         if(!hint&&performance.now()-t0>5000){hint=true;foto.classList.add('main');msg.textContent='Noch nichts erkannt. Etwas mehr Abstand hilft oft, oder du fotografierst die ISBN.'}
         await new Promise(r=>setTimeout(r,70));
