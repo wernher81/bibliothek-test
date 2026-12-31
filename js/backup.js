@@ -1,12 +1,12 @@
 'use strict';
 // Backup-Datei, Prüfung beim Zurückspielen und interne Sicherungen (ohne Bilder).
-const BACKUP_FORMAT=1;
+const BACKUP_FORMAT=2; // 2: weitere Fotos je Exemplar
 const hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
 const sha=async v=>hex(await crypto.subtle.digest('SHA-256',typeof v==='string'?new TextEncoder().encode(v):v));
 function toB64(buf){const a=new Uint8Array(buf);let s='';for(let i=0;i<a.length;i+=32768)s+=String.fromCharCode(...a.subarray(i,i+32768));return btoa(s)}
 function fromB64(s){const b=atob(s),a=new Uint8Array(b.length);for(let i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return a.buffer}
 const snapshotData=()=>Object.fromEntries(TABLES.map(t=>[t,[...D[t].values()]]));
-const usedImages=data=>new Set([...data.exemplare,...data.orte].filter(r=>!r.geloescht&&r.bildId).map(r=>r.bildId));
+const usedImages=data=>new Set([...data.exemplare,...data.orte].filter(r=>!r.geloescht).flatMap(r=>[r.bildId,...(r.fotos||[]).map(f=>f.bildId)]).filter(Boolean));
 const countData=data=>({buecher:data.exemplare.filter(r=>!r.geloescht).length,orte:data.orte.filter(r=>!r.geloescht).length,lesungen:data.lesungen.filter(r=>!r.geloescht).length});
 async function createBackup(mitBildern){
   const data=snapshotData(),text=JSON.stringify(data),n=META.offen||0,parts=[];

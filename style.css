@@ -30,3 +30,5 @@ dialog{width:min(100% - 20px,560px);max-height:calc(100dvh - 24px);overflow:auto
 #busy{position:fixed;inset:0;display:grid;place-items:center;background:#0008;z-index:20;padding:24px}#busy p{background:var(--card);padding:18px 22px;border-radius:12px;margin:0;font-weight:600}
 #toast{position:fixed;left:16px;right:16px;bottom:calc(76px + env(safe-area-inset-bottom));max-width:648px;margin:auto;background:var(--ink);color:var(--bg);padding:13px 16px;border-radius:10px;z-index:15}
 @media(prefers-reduced-motion:no-preference){button{transition:background-color .15s}}
+.foto{display:flex;gap:12px;padding:12px 0;border-top:1px solid var(--line)}.foto>div{flex:1;min-width:0}button.thumb{margin:0;padding:0;border:0;min-height:0}.foto select{margin-top:0!important}
+.fotos{display:flex;flex-wrap:wrap;gap:12px;margin:14px 0 4px}.fotos>div{width:84px;text-align:center;font-size:13px;color:var(--muted)}.fotos .thumb{margin:0 auto 4px}.gross{display:block;max-width:100%;max-height:68dvh;margin:auto;border-radius:6px}

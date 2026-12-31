@@ -1,7 +1,7 @@
 'use strict';
-const APP_VERSION='0.1.0';
+const APP_VERSION='0.1.2';
 const $=id=>document.getElementById(id),main=$('main');
-const ARTEN={buch:'Buch',hoerbuch:'Hörbuch',ebook:'E-Book'},ORT={raum:'Raum',regal:'Regal',fach:'Fach',digital:'Digitaler Ort'},STATUS={gelesen:'Gelesen',begonnen:'Begonnen',geplant:'Geplant'};
+const ARTEN={buch:'Buch',hoerbuch:'Hörbuch',ebook:'E-Book'},ORT={raum:'Raum',regal:'Regal',fach:'Fach',digital:'Digitaler Ort'},FOTO={ruecken:'Buchrücken',hinten:'Rückseite',titelseite:'Titelseite',weiteres:'Weiteres Foto'},STATUS={gelesen:'Gelesen',begonnen:'Begonnen',geplant:'Geplant'};
 const GENRES=['Roman','Krimi','Fantasy','Science-Fiction','Kinderbuch','Jugendbuch','Biografie','Geschichte','Sachbuch','Ratgeber','Kochbuch','Reise','Lyrik','Comic','Schulbuch'];
 function h(tag,attrs,...kids){
   const e=document.createElement(tag);
@@ -117,25 +117,77 @@ async function noIsbnPhoto(file){const c=await working('Foto wird geladen …',(
 async function noIsbnCanvas(c){
   const cut=await cropDialog(c);if(!cut)return;
   const bild=await working('Bild wird gespeichert …',()=>canvasToImage(cut,'Eigenes Foto'));if(!bild)return;
-  const text=await working('Text wird gelesen …',()=>ocr(draw(cut,cut.width,cut.height,2000),busy));
+  const text=await working('Text wird gelesen …',()=>ocr(draw(cut,cut.width,cut.height,2000),busy,true));
   const isbn=text&&findIsbn(text.text);
   if(isbn&&await ask('ISBN gefunden','Auf dem Foto steht die ISBN '+isbn+'. Sollen die Buchdaten geladen werden?',[['Daten laden',true,'main'],['Ohne ISBN weiter',false]]))return gotIsbn(isbn);
   const p=text?.zeilen.length?await assignLines(text.zeilen):null;
-  openDraft({t:{...blankT(),...(p||{})},bild,ohneIsbn:true,hinweis:p?'':'Es wurde kein brauchbarer Text gewählt. Trage den Titel ein oder lies ihn aus einem weiteren Foto, zum Beispiel von der Titelseite.'});
+  const t=blankT(),e=blankE();if(p)applyText(t,e,p);
+  openDraft({t,e,bild,ohneIsbn:true,hinweis:p?'':'Es wurde kein brauchbarer Text gewählt. Trage den Titel ein oder füge unten ein weiteres Foto hinzu, zum Beispiel vom Buchrücken.'});
 }
-// Erkannte Zeilen Titel oder Autor zuordnen
+// Erkannte Zeilen den Feldern zuordnen
+const ZIELE={titel:'Titel',autor:'Autor',untertitel:'Untertitel',verlag:'Verlag',notiz:'Notiz'};
 function assignLines(zeilen){
   return new Promise(done=>{
-    let ziel='titel',out=null;const wahl={titel:[],autor:[]},top=[...zeilen].sort((a,b)=>b.h-a.h).slice(0,14).sort((a,b)=>a.y-b.y);
-    const val={titel:h('input',{'aria-label':'Titel',placeholder:'Titel'}),autor:h('input',{'aria-label':'Autor',placeholder:'Autor'})};
-    const tabs=Object.fromEntries([['titel','Titel wählen'],['autor','Autor wählen']].map(([k,t])=>[k,h('button',{type:'button',onclick:()=>{ziel=k;paint()}},t)]));
-    const btns=top.map(z=>h('button',{type:'button',onclick:()=>{const w=wahl[ziel],i=w.indexOf(z);wahl.titel=wahl.titel.filter(x=>x!==z);wahl.autor=wahl.autor.filter(x=>x!==z);if(i<0){wahl[ziel].push(z)}for(const k in wahl)val[k].value=wahl[k].map(x=>x.text).join(k==='autor'?'; ':' ');paint()}},z.text));
-    const paint=()=>{for(const k in tabs)tabs[k].setAttribute('aria-pressed',k===ziel);btns.forEach((b,i)=>b.setAttribute('aria-pressed',wahl[ziel].includes(top[i])))};
+    let ziel='titel',out=null;const top=[...zeilen].sort((a,b)=>b.h-a.h).slice(0,14).sort((a,b)=>a.y-b.y),wahl={},val={},feld={},tabs={};
+    for(const [k,t] of Object.entries(ZIELE)){wahl[k]=[];val[k]=h('input',{'aria-label':t,placeholder:t});feld[k]=field(t,val[k]);tabs[k]=h('button',{type:'button',onclick:()=>{ziel=k;paint()}},t)}
+    const btns=top.map(z=>h('button',{type:'button',onclick:()=>{const da=wahl[ziel].includes(z);for(const k in wahl)if(wahl[k].includes(z)){wahl[k]=wahl[k].filter(x=>x!==z);fuell(k)}if(!da){wahl[ziel].push(z);fuell(ziel)}paint()}},z.text));
+    const fuell=k=>{val[k].value=wahl[k].map(x=>x.text).join(k==='autor'?'; ':' ')};
+    // Titel und Autor sind immer zu sehen, die anderen Felder nur bei Bedarf.
+    const paint=()=>{for(const k in tabs){tabs[k].setAttribute('aria-pressed',k===ziel);feld[k].hidden=!(k==='titel'||k==='autor'||k===ziel||val[k].value)}btns.forEach((b,i)=>b.setAttribute('aria-pressed',wahl[ziel].includes(top[i])))};
     paint();
-    dialog('Text zuordnen',[h('p',{class:'muted'},'Tippe die Zeilen des Titels an, dann wechsle zum Autor. Lesefehler kannst du gleich ausbessern.'),h('div',{class:'chips'},Object.values(tabs)),h('div',{class:'lines',style:'margin-top:10px'},btns),field('Titel',val.titel),field('Autor',val.autor)],
-      [['Übernehmen',()=>{out={titel:val.titel.value.trim(),autoren:splitList(val.autor.value)}},'main'],['Nichts übernehmen',()=>{}]],()=>done(out&&(out.titel||out.autoren.length)?out:null));
+    dialog('Text zuordnen',[h('p',{class:'muted'},'Wähle ein Feld und tippe die passenden Zeilen an. Lesefehler kannst du gleich ausbessern.'),h('div',{class:'chips'},Object.values(tabs)),h('div',{class:'lines',style:'margin-top:10px'},btns),Object.values(feld)],
+      [['Übernehmen',()=>{out=Object.fromEntries(Object.keys(ZIELE).map(k=>[k,val[k].value.trim()]))},'main'],['Nichts übernehmen',()=>{}]],()=>done(out&&Object.values(out).some(Boolean)?out:null));
   });
 }
+// Nur ausgefüllte Felder ändern, Notizen anhängen.
+function applyText(t,e,p){
+  for(const k of ['titel','untertitel'])if(p[k])t[k]=p[k];
+  if(p.autor)t.autoren=splitList(p.autor);if(p.verlag)e.verlag=p.verlag;if(p.notiz)t.notiz=[t.notiz,p.notiz].filter(Boolean).join('\n');
+}
+/* Weitere Fotos: Buchrücken, Rückseite, Titelseite */
+const fotoUrl=async f=>f.bild?f.url||=URL.createObjectURL(new Blob([f.bild.daten],{type:f.bild.typ})):imageUrl(f.bildId);
+const fotosOf=d=>d.fotos||=(d.e.fotos||[]).map(f=>({...f}));
+async function addPhoto(file){
+  const d=draft;loadZxing();const c=await working('Foto wird geladen …',()=>fileToCanvas(file)),cut=c&&await cropDialog(c);if(!cut||draft!==d)return;
+  const bild=await working('Bild wird gespeichert …',()=>canvasToImage(cut,'Eigenes Foto',1400));if(!bild)return;
+  const l=fotosOf(d),art=['ruecken','hinten','titelseite'].find(k=>!l.some(f=>f.art===k))||'weiteres',f={bildId:bild.id,art:Math.max(cut.width,cut.height)>3*Math.min(cut.width,cut.height)?'ruecken':art==='ruecken'?'hinten':art,bild};
+  l.push(f);render(true);
+  if(!d.e.isbn)await photoText(cut);
+}
+async function readPhoto(f){
+  const c=await working('Foto wird geladen …',async()=>{const b=f.bild||await loadImage(f.bildId);if(!b?.daten)throw Error('Das Foto ist nicht vorhanden.');return fileToCanvas(new Blob([b.daten],{type:b.typ}))});
+  if(c)await photoText(c);
+}
+// Strichcode und Text eines Fotos auswerten und in das offene Formular übernehmen.
+async function photoText(c){
+  const d=draft,{t,e}=d,r=await working('Text wird gelesen …',async()=>{
+    let isbn='';for(const max of [1600,2400,1000])if(isbn||=eanFromImage(pixels(draw(c,c.width,c.height,max))))break;
+    isbn||=await readZxing(c);if(isbn&&!e.isbn)return {isbn,zeilen:[]};
+    const o=await ocrGedreht(c,busy);return {isbn:isbn||findIsbn(o.text),zeilen:o.zeilen};
+  });
+  if(!r||draft!==d)return;
+  if(r.isbn&&!e.isbn){
+    const da=live('exemplare').some(x=>x.isbn===r.isbn&&x.id!==d.exemplarId);
+    if(await ask('ISBN gefunden',['Auf dem Foto steht die ISBN '+r.isbn+'. Sollen die Buchdaten dazu geladen werden? Deine Fotos bleiben erhalten.',...(da?['Ein Buch mit dieser ISBN ist schon erfasst.']:[])],[['Daten laden',true,'main'],['Nein',false]])){
+      e.isbn=r.isbn;const l=await working('Buchdaten werden geladen …',()=>lookupIsbn(r.isbn));if(draft!==d)return;
+      // Bereits Eingetragenes bleibt stehen.
+      if(l?.daten)for(const [o,neu] of [[t,pickT(l.daten)],[e,pickE(l.daten)]])for(const k in neu)if(neu[k]?.length&&!o[k]?.length)o[k]=neu[k];
+      d.hinweis=l?.daten?'Prüfe die übernommenen Angaben.':l?.status==='offline'?'Die ISBN ist eingetragen. Ohne Verbindung konnten keine Daten geladen werden.':'Die ISBN ist eingetragen, Daten dazu wurden nicht gefunden.';
+      render(true);return;
+    }
+  }
+  if(!r.zeilen.length){toast('Auf dem Foto wurde kein Text erkannt.');return}
+  const p=await assignLines(r.zeilen);if(p&&draft===d){applyText(t,e,p);d.hinweis='';render(true)}
+}
+function photoSection(){
+  const l=fotosOf(draft);
+  return h('section',{},h('h2',{},'Weitere Fotos'),h('p',{class:'muted small'},'Zum Beispiel Buchrücken, Rückseite oder Titelseite. Text und ISBN darauf liest die App aus.'),
+    l.map(f=>{const bild=h('button',{type:'button',class:'thumb','aria-label':FOTO[f.art]+' groß anzeigen',onclick:()=>showPhoto(f)});fotoUrl(f).then(u=>u&&bild.replaceChildren(h('img',{src:u,alt:''})));
+      return h('div',{class:'foto'},bild,h('div',{},h('select',{'aria-label':'Art des Fotos',value:f.art,onchange:ev=>{f.art=ev.target.value}},Object.entries(FOTO).map(([k,v])=>h('option',{value:k},v))),
+        h('div',{class:'two'},h('button',{type:'button',onclick:()=>readPhoto(f)},'Text lesen'),h('button',{type:'button',class:'danger',onclick:()=>{if(f.url)URL.revokeObjectURL(f.url);l.splice(l.indexOf(f),1);render(true)}},'Entfernen'))))}),
+    photoButtons(addPhoto,'Foto hinzufügen','Aus Galerie'));
+}
+async function showPhoto(f){const u=await fotoUrl(f);if(u)dialog(FOTO[f.art]||'Foto',h('img',{src:u,alt:FOTO[f.art]||'Foto',class:'gross'}),[['Schließen',()=>{}]]);else toast('Das Foto ist nicht vorhanden.')}
 const splitList=(s,re=/;/)=>s.split(re).map(x=>x.trim()).filter(Boolean);
 
 /* Formular */
@@ -151,14 +203,14 @@ function viewForm(){
   if(draft.bild)cover.replaceChildren(h('img',{alt:'Titelbild',src:draft.bildUrl||=URL.createObjectURL(new Blob([draft.bild.daten],{type:draft.bild.typ}))}));else if(e.bildId)imageUrl(e.bildId).then(u=>u&&cover.replaceChildren(h('img',{alt:'Titelbild',src:u})));else cover.textContent='Kein Bild',cover.style.fontSize='14px';
   const hasPic=draft.bild||e.bildId;
   const setPic=async f=>{const c=await working('Bild wird geladen …',()=>fileToCanvas(f)),cut=c&&await cropDialog(c);if(!cut)return;const b=await working('Bild wird verkleinert …',()=>canvasToImage(cut,'Eigenes Foto'));if(b){draft.bild=b;draft.bildUrl=null;draft.hinweis='';render(true)}};
-  const readText=async f=>{const c=await working('Foto wird geladen …',()=>fileToCanvas(f)),cut=c&&await cropDialog(c);if(!cut)return;const r=await working('Text wird gelesen …',()=>ocr(draw(cut,cut.width,cut.height,2000),busy));if(!r)return;if(!r.zeilen.length){toast('Auf dem Foto wurde kein Text erkannt.');return}const p=await assignLines(r.zeilen);if(p){if(p.titel)t.titel=p.titel;if(p.autoren.length)t.autoren=p.autoren;render(true)}};
   const genreBox=h('div',{class:'chips'}),paintG=()=>{const all=[...new Set([...(t.genre||[]),...GENRES,...live('titel').flatMap(x=>x.genre||[])])];genreBox.replaceChildren(...all.map(g=>h('button',{type:'button','aria-pressed':String(!!t.genre?.includes(g)),onclick:()=>{t.genre=t.genre?.includes(g)?t.genre.filter(x=>x!==g):[...(t.genre||[]),g];paintG()}},g)),h('button',{type:'button',onclick:async()=>{const g=await promptText('Neues Genre','Bezeichnung');if(g){t.genre=[...new Set([...(t.genre||[]),g])];paintG()}}},'+ Neues Genre'))};paintG();
   const submit=async weiter=>{if(await saveDraft())if(weiter){go('#/neu');startScan()}};
   return [h('h1',{},draft.neu?draft.titelId?'Weiteres Exemplar':'Neues Buch':'Buch bearbeiten'),draft.hinweis&&h('section',{},h('p',{style:'margin:0'},draft.hinweis)),
     h('form',{onsubmit:ev=>{ev.preventDefault();submit(false)}},
     h('section',{},h('div',{class:'head'},cover,h('div',{},h('h2',{},'Titelbild'),h('p',{class:'muted small'},hasPic?'Du kannst es jederzeit ersetzen.':'Foto vom Umschlag aufnehmen oder aus der Galerie wählen.'))),photoButtons(setPic),hasPic&&h('button',{type:'button',onclick:()=>{draft.bild=null;draft.bildUrl=null;e.bildId='';render(true)}},'Bild entfernen')),
+    photoSection(),
     h('section',{},field('Titel',inp(t,'titel',{required:true})),field('Untertitel',inp(t,'untertitel')),field('Autoren (mit ; trennen)',lst(t,'autoren',/;/)),
-      !e.isbn&&h('details',{open:!!draft.ohneIsbn},h('summary',{},'Hilfe für Bücher ohne ISBN'),h('p',{class:'muted small'},'Suche mit Titel und Autor weitere Angaben, oder lies den Text aus einem Foto, zum Beispiel von der Titelseite.'),h('button',{type:'button',onclick:()=>searchDialog(t,e)},'Bei der Nationalbibliothek suchen'),photoButtons(readText,'Text fotografieren','Text aus Galerie')),
+      !e.isbn&&h('details',{open:!!draft.ohneIsbn},h('summary',{},'Hilfe für Bücher ohne ISBN'),h('p',{class:'muted small'},'Suche mit Titel und Autor weitere Angaben.'),h('button',{type:'button',onclick:()=>searchDialog(t,e)},'Bei der Nationalbibliothek suchen')),
       e.isbn&&!t.titel&&h('button',{type:'button',onclick:async()=>{const r=await working('Buchdaten werden geladen …',()=>lookupIsbn(normalizeIsbn(e.isbn)));if(r?.daten){Object.assign(t,pickT(r.daten));Object.assign(e,pickE(r.daten));if(r.cover&&!draft.bild)draft.bild=await blobToImage(r.cover,'Open Library').catch(()=>null);draft.hinweis='';render(true)}else if(r)toast(r.status==='offline'?'Keine Verbindung zu den Buchdatenbanken.':'Keine Daten zu dieser ISBN gefunden.')}},'Buchdaten zur ISBN laden')),
     h('section',{},field('Art',h('select',{value:e.art,onchange:ev=>{e.art=ev.target.value}},Object.entries(ARTEN).map(([k,v])=>h('option',{value:k},v)))),field('Ort',h('select',{value:get('orte',e.ortId)?e.ortId:'',onchange:ev=>{e.ortId=ev.target.value}},placeOptions('Kein Ort'))),
       field('Eigentümer',personSelect(e.eigentuemerId,'Haushalt',v=>{e.eigentuemerId=v})),h('p',{class:'f muted small',style:'margin:14px 0 0'},'Genre'),genreBox),
@@ -183,9 +235,10 @@ async function saveDraft(){
   }
   const tid=draft.titelId||uid(),ops=[],ex={...e,id:draft.exemplarId||uid(),titelId:tid,erfasst:e.erfasst||new Date().toISOString()};
   if(draft.bild){ops.push(['bilder',draft.bild]);ex.bildId=draft.bild.id}
+  if(draft.fotos){ex.fotos=draft.fotos.map(({bildId,art})=>({bildId,art}));for(const f of draft.fotos)if(f.bild)ops.push(['bilder',f.bild])}
   ops.push(['titel',{...t,id:tid}],['exemplare',ex]);
   const ok=await working('Wird gespeichert …',()=>save(ops));if(!ok){return false}
-  if(draft.bildUrl)URL.revokeObjectURL(draft.bildUrl);
+  if(draft.bildUrl)URL.revokeObjectURL(draft.bildUrl);for(const f of draft.fotos||[])if(f.url)URL.revokeObjectURL(f.url);
   draft=null;toast('„'+t.titel+'“ gespeichert.');go('#/buch/'+tid);return true;
 }
 
@@ -195,6 +248,7 @@ function viewBook(id){
   const ex=copiesOf(id),le=readsOf(id),row=(k,v)=>v?[h('dt',{},k),h('dd',{},v)]:[];
   return [h('div',{class:'head'},thumb(ex.find(e=>e.bildId)?.bildId,t.titel,true),h('div',{},h('h1',{style:'font-size:23px;margin-bottom:6px'},t.titel),t.untertitel&&h('p',{},t.untertitel),h('p',{class:'muted'},t.autoren?.join('; ')||''),t.genre?.length?h('p',{class:'small'},t.genre.join(', ')):null)),
     ...ex.map(e=>h('section',{},h('h2',{},ARTEN[e.art]+(ex.length>1&&e.jahr?' ('+e.jahr+')':'')),h('dl',{},row('Ort',pathOf(e.ortId)||'ohne Ort'),row('Eigentümer',get('personen',e.eigentuemerId)?.name),row('Verlag',[e.verlag,e.jahr].filter(Boolean).join(', ')),row('Umfang',e.umfang),row('ISBN',e.isbn),row('Zustand',e.zustand)),
+      e.fotos?.length?h('div',{class:'fotos'},e.fotos.map(f=>{const b=h('button',{class:'thumb','aria-label':FOTO[f.art]+' groß anzeigen',onclick:()=>showPhoto(f)});imageUrl(f.bildId).then(u=>u&&b.replaceChildren(h('img',{src:u,alt:''})));return h('div',{},b,h('span',{},FOTO[f.art]))})):null,
       h('div',{class:'two'},h('button',{onclick:()=>{draft={neu:false,titelId:id,exemplarId:e.id,t:{...t,autoren:[...(t.autoren||[])]},e:{...e},bild:null};go('#/form')}},'Bearbeiten'),h('button',{onclick:()=>moveDialog(e)},'Umstellen')))),
     h('section',{},h('h2',{},'Gelesen'),le.length?h('ul',{class:'list',style:'margin:0'},le.map(l=>h('li',{},h('div',{class:'place',style:'border:0'},h('p',{style:'flex:1;margin:10px 0'},(get('personen',l.personId)?.name||'Unbekannt')+': '+STATUS[l.status]+(l.datum?', '+fmt(l.datum):'')+(l.bewertung?', '+l.bewertung+' von 5 Sternen':'')),h('button',{onclick:()=>readDialog(id,l)},'Ändern'))))):h('p',{class:'muted'},'Noch nichts eingetragen.'),h('button',{onclick:()=>readDialog(id)},'Lesen eintragen')),
     (t.reihe||t.schlagwoerter?.length||t.notiz||t.sprache)&&h('section',{},h('dl',{},row('Reihe',[t.reihe,t.band].filter(Boolean).join(', ')),row('Sprache',t.sprache),row('Schlagwörter',t.schlagwoerter?.join(', ')),row('Notiz',t.notiz))),

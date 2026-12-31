@@ -20,16 +20,59 @@ async function canvasToImage(c,quelle,max=700){
 async function blobToImage(blob,quelle){return canvasToImage(await fileToCanvas(blob,1400),quelle)}
 const loadScript=(u,cors)=>new Promise((ok,no)=>{const s=document.createElement('script');if(cors)s.crossOrigin='anonymous';s.src=u;s.onload=ok;s.onerror=()=>{s.remove();no(Error('Laden fehlgeschlagen'))};document.head.append(s)});
 let ocrWorker=null,ocrSay=()=>{};
-async function ocr(canvas,say){
-  ocrSay=say||(()=>{});const at=p=>new URL('vendor/tesseract/'+p,document.baseURI).href;
+// Umschläge: Schrift örtlich vom Grund trennen und Rahmenlinien löschen, sonst liest Tesseract Kästen als Bild.
+function flatten(src,hell){
+  const c=draw(src,src.width,src.height,1000),x=c.getContext('2d',{willReadFrequently:true}),im=x.getImageData(0,0,c.width,c.height),d=im.data,W=c.width,H=c.height,n=W*H;
+  const g=new Uint8Array(n),S=new Float64Array((W+1)*(H+1)),ink=new Uint8Array(n),weg=new Uint8Array(n),R=20;
+  for(let i=0,k=0;i<n;i++,k+=4)g[i]=hell?255-Math.max(d[k],d[k+1],d[k+2]):Math.min(d[k],d[k+1],d[k+2]);
+  for(let y=0;y<H;y++)for(let i=0,z=0;i<W;i++){z+=g[y*W+i];S[(y+1)*(W+1)+i+1]=S[y*(W+1)+i+1]+z}
+  for(let y=0;y<H;y++)for(let i=0;i<W;i++){
+    const x0=Math.max(0,i-R),x1=Math.min(W,i+R+1),y0=Math.max(0,y-R),y1=Math.min(H,y+R+1);
+    ink[y*W+i]=g[y*W+i]<(S[y1*(W+1)+x1]-S[y0*(W+1)+x1]-S[y1*(W+1)+x0]+S[y0*(W+1)+x0])/((x1-x0)*(y1-y0))-12?1:0;
+  }
+  const min=Math.round(W/6),laeufe=(outer,inner,at)=>{for(let o=0;o<outer;o++)for(let i=0,start=0;i<=inner;i++)if(i===inner||!ink[at(o,i)]){if(i-start>=min)for(let j=start;j<i;j++)weg[at(o,j)]=1;start=i+1}};
+  laeufe(H,W,(o,i)=>o*W+i);laeufe(W,H,(o,i)=>i*W+o);
+  for(let y=0;y<H;y++)for(let i=0;i<W;i++)if(weg[y*W+i])for(let v=Math.max(0,y-2);v<=Math.min(H-1,y+2);v++)for(let u=Math.max(0,i-2);u<=Math.min(W-1,i+2);u++)ink[v*W+u]=0;
+  for(let i=0,k=0;i<n;i++,k+=4){d[k]=d[k+1]=d[k+2]=ink[i]?0:255;d[k+3]=255}
+  x.putImageData(im,0,0);return c;
+}
+// umschlag: mehrere Durchgänge für verstreuten Text, je Stelle bleibt die beste Lesung.
+async function ocr(canvas,say,umschlag=false,modus='3'){
+  let nr=1;const von=umschlag?4:1;
+  ocrSay=m=>say?.(m.status==='recognizing text'?'Text wird gelesen: '+Math.round((nr-1+m.progress)/von*100)+' %':'Texterkennung wird vorbereitet …');
+  const at=p=>new URL('vendor/tesseract/'+p,document.baseURI).href;
   if(!window.Tesseract)await loadScript(at('tesseract.min.js'));
   ocrWorker||=Tesseract.createWorker('deu',1,{workerPath:at('worker.min.js'),corePath:at('core/tesseract-core-lstm.wasm.js'),langPath:at('lang'),
-    logger:m=>ocrSay(m.status==='recognizing text'?'Text wird gelesen: '+Math.round(m.progress*100)+' %':'Texterkennung wird vorbereitet …')}).catch(e=>{ocrWorker=null;throw e});
-  const {data}=await (await ocrWorker).recognize(canvas);
-  // Größte Schrift zuerst: auf dem Umschlag ist das meist der Titel.
-  const zeilen=(data.lines||[]).map(l=>({text:l.text.replace(/[|_~«»<>{}\[\]\\]/g,' ').replace(/\s+/g,' ').trim(),h:l.bbox.y1-l.bbox.y0,y:l.bbox.y0,conf:l.confidence}))
-    .filter(l=>l.conf>35&&(l.text.match(/\p{L}/gu)||[]).length>=2);
-  return {text:data.text,zeilen};
+    logger:m=>ocrSay(m)}).catch(e=>{ocrWorker=null;throw e});
+  const w=await ocrWorker,alle=[];let text='';
+  const lauf=async(c,psm,conf)=>{
+    await w.setParameters({tessedit_pageseg_mode:psm});const {data}=await w.recognize(c),k=canvas.width/c.width;text+=data.text+'\n';
+    for(const l of data.lines||[]){
+      const t=l.text.replace(/[|_~«»<>{}\[\]\\]/g,' ').replace(/\s+/g,' ').trim(),b=l.bbox,n=(t.match(/\p{L}/gu)||[]).length;
+      if(l.confidence>conf&&n>=2)alle.push({text:t,h:(b.y1-b.y0)*k,y:b.y0*k,y1:b.y1*k,x:b.x0*k,x1:b.x1*k,conf:l.confidence,wert:l.confidence*Math.sqrt(Math.min(n,12))});
+    }
+    nr++;
+  };
+  await lauf(canvas,modus,35);
+  if(umschlag){await lauf(draw(canvas,canvas.width,canvas.height,1000),'11',60);await lauf(flatten(canvas),'11',60);await lauf(flatten(canvas,true),'11',60)}
+  const zeilen=[];
+  for(const l of alle.sort((a,b)=>b.wert-a.wert)){
+    const da=zeilen.some(z=>Math.min(z.y1,l.y1)-Math.max(z.y,l.y)>.4*Math.min(z.h,l.h)&&Math.min(z.x1,l.x1)-Math.max(z.x,l.x)>.3*Math.min(z.x1-z.x,l.x1-l.x));
+    if(!da)zeilen.push(l);
+  }
+  return {text,zeilen};
+}
+const drehen=(c,grad)=>{const q=grad%180!==0,o=document.createElement('canvas');o.width=q?c.height:c.width;o.height=q?c.width:c.height;const x=o.getContext('2d',{willReadFrequently:true});x.translate(o.width/2,o.height/2);x.rotate(grad*Math.PI/180);x.drawImage(c,-c.width/2,-c.height/2);return o};
+// Schmale Fotos sind meist Buchrücken: Leserichtung in allen vier Lagen kurz probieren, dann gründlich lesen.
+async function ocrGedreht(canvas,say){
+  let best=canvas;
+  if(Math.max(canvas.width,canvas.height)>2.2*Math.min(canvas.width,canvas.height)){
+    let wert=-1;for(const g of [0,90,270,180]){
+      const c=drehen(canvas,g),r=await ocr(flatten(c),()=>say?.('Leserichtung wird gesucht …'),false,'11'),n=r.zeilen.filter(z=>z.conf>60).reduce((s,z)=>s+z.wert,0);
+      if(n>wert){wert=n;best=c}
+    }
+  }
+  return ocr(draw(best,best.width,best.height,2000),say,true);
 }
 // Zuschneiden mit vier Ecken. Liefert Canvas oder null bei Abbruch.
 function cropDialog(src){
