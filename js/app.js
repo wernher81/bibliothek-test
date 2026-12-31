@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION='0.1.6';
+const APP_VERSION='0.1.7';
 const SPRACHEN={ger:'Deutsch',eng:'Englisch',fre:'Französisch',ita:'Italienisch',spa:'Spanisch',dut:'Niederländisch',cze:'Tschechisch',hun:'Ungarisch',lat:'Latein'};
 const $=id=>document.getElementById(id),main=$('main');
 const ARTEN={buch:'Buch',hoerbuch:'Hörbuch',ebook:'E-Book'},ORT={raum:'Raum',regal:'Regal',fach:'Fach',digital:'Digitaler Ort'},FOTO={ruecken:'Buchrücken',hinten:'Rückseite',titelseite:'Titelseite',weiteres:'Weiteres Foto'},STATUS={gelesen:'Gelesen',nicht:'Nicht gelesen',begonnen:'Begonnen',geplant:'Geplant'};
@@ -236,7 +236,7 @@ function viewForm(){
   if(!draft){location.replace('#/neu');return []}
   const {t,e}=draft,inp=(o,k,x={})=>h('input',{value:o[k]||'',autocomplete:'off',oninput:ev=>{o[k]=ev.target.value},...x}),lst=(o,k,re)=>h('input',{value:(o[k]||[]).join('; '),autocomplete:'off',oninput:ev=>{o[k]=splitList(ev.target.value,re)}});
   const cover=h('div',{class:'thumb big'},'?');
-  if(draft.bild)cover.replaceChildren(h('img',{alt:'Titelbild',src:draft.bildUrl||=URL.createObjectURL(new Blob([draft.bild.daten],{type:draft.bild.typ}))}));else if(e.bildId)imageUrl(e.bildId).then(u=>u&&cover.replaceChildren(h('img',{alt:'Titelbild',src:u})));else cover.textContent='Kein Bild',cover.style.fontSize='14px';
+  if(draft.bild)cover.replaceChildren(h('img',{alt:'Titelbild',src:draft.bildUrl||=URL.createObjectURL(new Blob([draft.bild.daten],{type:draft.bild.typ}))}));else if(e.bildId)imageUrl(e.bildId).then(u=>u&&cover.replaceChildren(h('img',{alt:'Titelbild',src:u})));else cover.textContent='Kein Bild',cover.style.fontSize='calc(14px*var(--z))';
   const hasPic=draft.bild||e.bildId;
   const setPic=async f=>{const c=await working('Bild wird geladen …',()=>fileToCanvas(f)),cut=c&&await cropDialog(c);if(!cut)return;const b=await working('Bild wird verkleinert …',()=>canvasToImage(cut,'Eigenes Foto'));if(b){draft.bild=b;draft.bildUrl=null;draft.hinweis='';render(true)}};
   const genreBox=h('div',{class:'chips'}),paintG=()=>{const all=[...new Set([...(t.genre||[]),...GENRES,...live('titel').flatMap(x=>x.genre||[])])];genreBox.replaceChildren(...all.map(g=>h('button',{type:'button','aria-pressed':String(!!t.genre?.includes(g)),onclick:()=>{t.genre=t.genre?.includes(g)?t.genre.filter(x=>x!==g):[...(t.genre||[]),g];paintG()}},g)),h('button',{type:'button',onclick:async()=>{const g=await promptText('Neues Genre','Bezeichnung');if(g){t.genre=[...new Set([...(t.genre||[]),g])];paintG()}}},'+ Neues Genre'))};paintG();
@@ -283,7 +283,7 @@ async function saveDraft(){
 function viewBook(id){
   const t=get('titel',id);if(!t)return [h('h1',{},'Buch nicht gefunden'),h('a',{class:'btn',href:'#/'},'Zur Liste')];
   const ex=copiesOf(id),le=readsOf(id),row=(k,v)=>v?[h('dt',{},k),h('dd',{},v)]:[];
-  return [h('div',{class:'head'},thumb(ex.find(e=>e.bildId)?.bildId,t.titel,true),h('div',{},h('h1',{style:'font-size:23px;margin-bottom:6px'},t.titel),t.untertitel&&h('p',{},t.untertitel),h('p',{class:'muted'},t.autoren?.join('; ')||''),t.genre?.length?h('p',{class:'small'},t.genre.join(', ')):null)),
+  return [h('div',{class:'head'},thumb(ex.find(e=>e.bildId)?.bildId,t.titel,true),h('div',{},h('h1',{style:'font-size:calc(23px*var(--z));margin-bottom:6px'},t.titel),t.untertitel&&h('p',{},t.untertitel),h('p',{class:'muted'},t.autoren?.join('; ')||''),t.genre?.length?h('p',{class:'small'},t.genre.join(', ')):null)),
     ...ex.map(e=>h('section',{},h('h2',{},ARTEN[e.art]+(ex.length>1&&e.jahr?' ('+e.jahr+')':'')),h('dl',{},row('Ort',pathOf(e.ortId)||'ohne Ort'),row('Eigentümer',get('personen',e.eigentuemerId)?.name),row('Verlag',[e.verlag,e.jahr].filter(Boolean).join(', ')),row('Umfang',e.umfang),row('ISBN',e.isbn),row('Zustand',e.zustand)),
       e.fotos?.length?h('div',{class:'fotos'},e.fotos.map(f=>{const b=h('button',{class:'thumb','aria-label':FOTO[f.art]+' groß anzeigen',onclick:()=>showPhoto(f)});imageUrl(f.bildId).then(u=>u&&b.replaceChildren(h('img',{src:u,alt:''})));return h('div',{},b,h('span',{},FOTO[f.art]))})):null,
       h('div',{class:'two'},h('button',{onclick:()=>{draft={neu:false,titelId:id,exemplarId:e.id,t:{...t,autoren:[...(t.autoren||[])]},e:{...e},bild:null};go('#/form')}},'Bearbeiten'),h('button',{onclick:()=>moveDialog(e)},'Umstellen')))),
@@ -357,6 +357,7 @@ function viewMore(){
     h('section',{},h('h2',{},'Backup'),h('p',{},'Letztes Backup: '+stamp(META.letztesBackup)+(META.offen?'. '+plural(META.offen,'Änderung ist','Änderungen sind')+' noch nicht gesichert.':'')),h('button',{class:'main',onclick:()=>makeBackup(true)},'Backup mit Bildern erstellen'),h('button',{onclick:()=>makeBackup(false)},'Kleines Backup ohne Bilder'),pick,h('label',{class:'btn',for:'backupdatei'},'Backup zurückspielen'),h('p',{class:'muted small',style:'margin-top:10px'},'Speichere Backups außerhalb der App, zum Beispiel in iCloud Drive.')),
     h('section',{},h('h2',{},'Interne Sicherungen'),h('p',{class:'muted small'},'Entstehen täglich sowie vor Löschen, Zurückspielen und Updates. Sie schützen nicht, wenn die App oder ihre Daten entfernt werden.'),intern),
     h('section',{},h('h2',{},'Personen'),live('personen').sort((a,b)=>a.name.localeCompare(b.name,'de')).map(p=>h('div',{class:'place'},h('p',{style:'flex:1;margin:10px 0'},p.name,!p.haushalt&&h('span',{class:'muted small'},' (nicht im Haushalt)')),h('button',{onclick:async()=>{if(await personDialog(p))render()}},'Ändern'))),h('button',{onclick:async()=>{if(await personDialog())render()}},'Person anlegen')),
+    h('section',{},h('h2',{},'Darstellung'),field('Farben',h('select',{value:ANSICHT.thema,onchange:e=>applyAnsicht({thema:e.target.value})},[['auto','Wie am Gerät'],['hell','Hell'],['dunkel','Dunkel']].map(([k,v])=>h('option',{value:k},v)))),field('Schriftgröße',h('select',{value:ANSICHT.schrift,onchange:e=>applyAnsicht({schrift:e.target.value})},[['normal','Normal'],['gross','Groß'],['sehrgross','Sehr groß']].map(([k,v])=>h('option',{value:k},v))))),
     h('section',{},h('h2',{},'Über die App'),h('p',{},'Bibliothek '+APP_VERSION+' TEST. '+plural(c.buecher,'Buch','Bücher')+', '+plural(c.orte,'Ort','Orte')+'.'),platz,h('p',{class:'muted small'},'Alle Daten und Fotos bleiben auf diesem Gerät. An Nationalbibliothek und Open Library gehen nur ISBN oder Suchwörter. Der zweite Strichcode-Leser (zxing) kommt beim ersten Scan von jsdelivr.net.'),h('button',{onclick:checkUpdate},'Nach Update suchen'))];
 }
 async function makeBackup(bilder){
@@ -389,6 +390,7 @@ function render(keep){
   const hash=location.hash||'#/',[,page,id]=hash.split('/'),y=scrollY;
   if(last==='#/'&&hash!=='#/')listScroll=y;
   const views={'':viewBooks,neu:viewAdd,form:viewForm,buch:()=>viewBook(id),orte:viewPlaces,mehr:viewMore},v=views[page||'']||viewBooks;
+  $('kopf').hidden=page==='form'||page==='buch';
   main.replaceChildren(...v().flat(9).filter(x=>x!=null&&x!==false&&x!==''));
   document.querySelectorAll('nav a').forEach(a=>{const p=a.getAttribute('href').slice(2);if(p===({form:'neu',buch:''}[page]??(page||'')))a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
   if(keep===true||last===hash)scrollTo(0,y);else{scrollTo(0,hash==='#/'?listScroll:0);main.focus({preventScroll:true})}
