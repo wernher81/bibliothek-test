@@ -12,3 +12,8 @@ function findIsbn(text){
   for(const m of t.matchAll(/[I1l]SBN[^\d]{0,12}((?:\d[\s-]*){9}[\dXx])/gi)){const s=m[1].toUpperCase().replace(/[^\dX]/g,'');if(isbn10Ok(s))return isbn10To13(s)}
   return '';
 }
+// Autorennamen: Gespeichert bleibt die Form der Quelle („Bukowski, Charles“), angezeigt wird „Charles Bukowski“.
+function nameVor(a){const t=String(a||'').split(',').map(x=>x.trim());return t.length===2&&t[0]&&t[1]?t[1]+' '+t[0]:String(a||'').trim()}
+const namen=l=>(l||[]).map(nameVor).join('; ');
+// Für Sortierung und Vergleich: Nachname zuerst, Zusätze wie „von“ zählen zum Vornamen
+function nameSort(a){a=String(a||'').trim();if(!a||a.includes(','))return a;const w=a.split(/\s+/),l=w.pop();return w.length?l+', '+w.join(' '):l}

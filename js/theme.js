@@ -8,3 +8,5 @@ function applyAnsicht(neu){
   for(const m of document.querySelectorAll('meta[name=theme-color]')){const dunkel=ANSICHT.thema==='auto'?m.media.includes('dark'):ANSICHT.thema==='dunkel';m.content=dunkel?'#10101c':'#f5f5fc'}
 }
 applyAnsicht();
+// Start vom Home-Bildschirm: Am iPhone ist navigator.standalone verlässlicher als die CSS-Abfrage.
+if(navigator.standalone||matchMedia('(display-mode:standalone)').matches)document.documentElement.dataset.app='1';

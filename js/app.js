@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION='0.1.8';
+const APP_VERSION='0.1.9';
 const SPRACHEN={ger:'Deutsch',eng:'Englisch',fre:'Französisch',ita:'Italienisch',spa:'Spanisch',dut:'Niederländisch',cze:'Tschechisch',hun:'Ungarisch',lat:'Latein'};
 const $=id=>document.getElementById(id),main=$('main');
 const ARTEN={buch:'Buch',hoerbuch:'Hörbuch',ebook:'E-Book'},ORT={raum:'Raum',regal:'Regal',fach:'Fach',digital:'Digitaler Ort'},FOTO={ruecken:'Buchrücken',hinten:'Rückseite',titelseite:'Titelseite',weiteres:'Weiteres Foto'},STATUS={gelesen:'Gelesen',nicht:'Nicht gelesen',begonnen:'Begonnen',geplant:'Geplant'};
@@ -26,7 +26,7 @@ const stamp=v=>v?new Date(v).toLocaleString('de-AT',{dateStyle:'medium',timeStyl
 const plural=(n,a,b)=>n+' '+(n===1?a:b);
 let fileNo=0;
 // Zwei Wege zum Bild: Kamera oder Galerie
-function photoButtons(fn,a='Foto aufnehmen',b='Aus Galerie wählen',primary=false){
+function photoButtons(fn,a='Foto aufnehmen',b='Aus Galerie',primary=false){
   const mk=(label,cam)=>{const id='datei'+(++fileNo);return [h('input',{type:'file',id,class:'hide',accept:'image/*',capture:cam?'environment':null,onchange:e=>{const f=e.target.files[0];e.target.value='';if(f)fn(f)}}),h('label',{class:'btn'+(cam&&primary?' main':''),for:id},label)]};
   return h('div',{class:'two'},h('div',{},mk(a,true)),h('div',{},mk(b,false)));
 }
@@ -46,11 +46,11 @@ function filtered(){
     if(F.art&&!ex.some(e=>e.art===F.art)||F.genre&&!t.genre?.includes(F.genre))return false;
     if(F.lesen==='leer'?le.length:F.lesen==='ungelesen'?le.some(l=>l.status==='gelesen'):F.lesen&&!le.some(l=>l.status===F.lesen))return false;
     if(!words.length)return true;
-    const hay=fold([t.titel,t.untertitel,t.autoren?.join(' '),t.reihe,t.genre?.join(' '),t.schlagwoerter?.join(' '),t.notiz,...ex.map(e=>[e.isbn,e.verlag,pathOf(e.ortId)].join(' '))].join(' '));
+    const hay=fold([t.titel,t.untertitel,t.autoren?.join(' '),namen(t.autoren),t.reihe,t.genre?.join(' '),t.schlagwoerter?.join(' '),t.notiz,...ex.map(e=>[e.isbn,e.verlag,pathOf(e.ortId)].join(' '))].join(' '));
     return words.every(w=>hay.includes(w));
   });
   const newest=r=>r.ex.reduce((m,e)=>(e.erfasst||'')>m?e.erfasst:m,''),cmp=(a,b)=>a.localeCompare(b,'de',{numeric:true,sensitivity:'base'});
-  const sorts={neu:(a,b)=>newest(b).localeCompare(newest(a)),titel:(a,b)=>cmp(a.t.titel,b.t.titel),autor:(a,b)=>cmp(a.t.autoren?.[0]||'\uffff',b.t.autoren?.[0]||'\uffff')||cmp(a.t.titel,b.t.titel),ort:(a,b)=>cmp(pathOf(a.ex[0]?.ortId)||'\uffff',pathOf(b.ex[0]?.ortId)||'\uffff')||cmp(a.t.titel,b.t.titel)};
+  const sorts={neu:(a,b)=>newest(b).localeCompare(newest(a)),titel:(a,b)=>cmp(a.t.titel,b.t.titel),autor:(a,b)=>cmp(nameSort(a.t.autoren?.[0])||'\uffff',nameSort(b.t.autoren?.[0])||'\uffff')||cmp(a.t.titel,b.t.titel),ort:(a,b)=>cmp(pathOf(a.ex[0]?.ortId)||'\uffff',pathOf(b.ex[0]?.ortId)||'\uffff')||cmp(a.t.titel,b.t.titel)};
   return rows.sort(sorts[F.sort]);
 }
 function viewBooks(){
@@ -58,7 +58,7 @@ function viewBooks(){
   const fill=()=>{
     const r=filtered();count.textContent=r.length===total?plural(total,'Titel','Titel'):r.length+' von '+total+' Titeln';
     list.replaceChildren(...r.map(({t,ex,le})=>{const read=le.filter(l=>l.status==='gelesen').map(l=>get('personen',l.personId)?.name).filter(Boolean);
-      return h('li',{},h('a',{class:'item',href:'#/buch/'+t.id},thumb(ex.find(e=>e.bildId)?.bildId,t.titel),h('div',{},h('h3',{},t.titel),h('p',{class:'muted'},t.autoren?.join('; ')||''),h('p',{},[...new Set(ex.map(e=>(e.art!=='buch'?ARTEN[e.art]+', ':'')+(pathOf(e.ortId)||'ohne Ort')))].join(' · ')),read.length?h('p',{class:'muted'},'Gelesen: '+[...new Set(read)].join(', ')):null)))}));
+      return h('li',{},h('a',{class:'item',href:'#/buch/'+t.id},thumb(ex.find(e=>e.bildId)?.bildId,t.titel),h('div',{},h('h3',{},t.titel),h('p',{class:'muted'},namen(t.autoren)),h('p',{},[...new Set(ex.map(e=>(e.art!=='buch'?ARTEN[e.art]+', ':'')+(pathOf(e.ortId)||'ohne Ort')))].join(' · ')),read.length?h('p',{class:'muted'},'Gelesen: '+[...new Set(read)].join(', ')):null)))}));
   };
   const sel=(k,opts)=>h('select',{value:F[k],onchange:e=>{F[k]=e.target.value;fill();mark()}},opts),o=(v,t)=>h('option',{value:v},t);
   const sum=h('summary',{}),mark=()=>{const n=['ort','art','genre','lesen'].filter(k=>F[k]).length;sum.textContent='Filter und Sortierung'+(n?' ('+n+' aktiv)':'');reset.hidden=!n};
@@ -72,7 +72,7 @@ function viewBooks(){
     h('details',{open:!!(F.ort||F.art||F.genre||F.lesen)},sum,h('div',{class:'two'},
       field('Ort',sel('ort',[...placeOptions('Alle Orte'),o('-','Ohne Ort')])),field('Art',sel('art',[o('','Alle'),...Object.entries(ARTEN).map(([k,v])=>o(k,v))])),
       field('Genre',sel('genre',[o('','Alle'),...genres.map(g=>o(g,g))])),field('Gelesen',sel('lesen',[o('','Alle'),o('gelesen','Gelesen'),o('nicht','Nicht gelesen'),o('begonnen','Begonnen'),o('geplant','Geplant'),o('leer','Nichts eingetragen'),o('ungelesen','Alle ungelesenen')]))),
-      field('Sortierung',sel('sort',[o('neu','Zuletzt erfasst'),o('titel','Titel'),o('autor','Autor'),o('ort','Ort')])),reset),count,list);
+      field('Sortierung',sel('sort',[o('neu','Zuletzt erfasst'),o('titel','Titel'),o('autor','Autor (Nachname)'),o('ort','Ort')])),reset),count,list);
   mark();fill();return out;
 }
 
@@ -179,7 +179,7 @@ function detach(d){
 async function fillFrom(l,d){
   let n=0;
   if(l.daten&&otherTitle(d.t.titel,l.daten.titel)){
-    const kopie=d.neu&&d.titelId,a=await ask('Anderer Titel',['Die ISBN gehört zu „'+l.daten.titel+'“'+(l.daten.autoren?.length?' von '+l.daten.autoren.join('; '):'')+'. Eingetragen ist „'+d.t.titel+'“.'],[[kopie?'Als neues Buch erfassen':'Angaben ersetzen','ersetzen','main'],['Titel behalten, nur Leeres ergänzen','leer']]);
+    const kopie=d.neu&&d.titelId,a=await ask('Anderer Titel',['Die ISBN gehört zu „'+l.daten.titel+'“'+(l.daten.autoren?.length?' von '+namen(l.daten.autoren):'')+'. Eingetragen ist „'+d.t.titel+'“.'],[[kopie?'Als neues Buch erfassen':'Angaben ersetzen','ersetzen','main'],['Titel behalten, nur Leeres ergänzen','leer']]);
     if(a==='ersetzen'){
       if(kopie)detach(d);
       for(const [o,neu] of [[d.t,pickT(l.daten)],[d.e,pickE(l.daten)]])for(const k in neu)if(k!=='genre'||neu.genre.length)o[k]=neu[k];
@@ -215,6 +215,8 @@ async function photoText(c){
   if(!r.zeilen.length){toast(ohne||'Auf dem Foto wurde kein Text erkannt.');return}
   const p=await assignLines(r.zeilen,ohne&&ohne+' Steht eine drauf, fotografiere sie näher. Sonst sieh vorne im Buch bei Verlag und Copyright nach. Buchclub-Ausgaben haben oft keine ISBN.');if(p&&draft===d){applyText(t,e,p);d.hinweis='';render(true)}
 }
+// Unveränderte Namen behalten ihre gespeicherte Form, damit der Nachname sicher bekannt bleibt.
+function autorFeld(t){const alt=[...(t.autoren||[])];return h('input',{value:namen(alt),oninput:e=>{t.autoren=splitList(e.target.value).map(n=>alt.find(a=>nameVor(a)===n)||n)}})}
 function photoSection(){
   const l=fotosOf(draft);
   return h('section',{},h('h2',{},'Weitere Fotos'),h('p',{class:'muted small'},'Zum Beispiel Buchrücken, Rückseite oder Titelseite. Text und ISBN darauf liest die App aus.'),
@@ -246,7 +248,7 @@ function viewForm(){
     h('form',{onsubmit:ev=>{ev.preventDefault();submit(false)}},
     h('section',{},h('div',{class:'head'},cover,h('div',{},h('h2',{},'Titelbild'),h('p',{class:'muted small'},hasPic?'Du kannst es jederzeit ersetzen.':'Foto vom Umschlag aufnehmen oder aus der Galerie wählen.'))),photoButtons(setPic),hasPic&&h('button',{type:'button',onclick:()=>{draft.bild=null;draft.bildUrl=null;e.bildId='';render(true)}},'Bild entfernen')),
     photoSection(),
-    h('section',{},field('Titel',inp(t,'titel',{required:true})),field('Untertitel',inp(t,'untertitel')),field('Autoren (mit ; trennen)',lst(t,'autoren',/;/)),
+    h('section',{},field('Titel',inp(t,'titel',{required:true})),field('Untertitel',inp(t,'untertitel')),field('Autoren (mit ; trennen)',autorFeld(t)),
       field('ISBN',inp(e,'isbn')),h('button',{type:'button',onclick:loadForIsbn},'Buchdaten zur ISBN laden'),
       h('button',{type:'button',onclick:()=>searchDialog(t,e)},'Mit Titel und Autor suchen')),
     h('section',{},field('Art',h('select',{value:e.art,onchange:ev=>{e.art=ev.target.value}},Object.entries(ARTEN).map(([k,v])=>h('option',{value:k},v)))),field('Ort',h('select',{value:get('orte',e.ortId)?e.ortId:'',onchange:ev=>{e.ortId=ev.target.value}},placeOptions('Kein Ort'))),
@@ -257,17 +259,17 @@ function viewForm(){
 }
 function promptText(title,label,value=''){return new Promise(ok=>{let out='';const i=h('input',{value});dialog(title,[field(label,i)],[['Speichern',()=>{out=i.value.trim();if(!out){toast('Bitte etwas eingeben.');return false}},'main'],['Abbrechen',()=>{out=''}]],()=>ok(out))})}
 function searchDialog(t,e){
-  const ti=h('input',{value:t.titel}),au=h('input',{value:t.autoren.join('; ')}),ja=h('input',{value:e.jahr||'',inputmode:'numeric',placeholder:'z. B. 1965'}),res=h('div',{class:'lines',style:'margin-top:12px'});
+  const ti=h('input',{value:t.titel}),au=h('input',{value:namen(t.autoren)}),ja=h('input',{value:e.jahr||'',inputmode:'numeric',placeholder:'z. B. 1965'}),res=h('div',{class:'lines',style:'margin-top:12px'});
   const d=dialog('Nationalbibliothek durchsuchen',[field('Titel',ti),field('Autor',au),field('Erscheinungsjahr (optional)',ja),res],[['Suchen',async()=>{
     res.replaceChildren(h('p',{class:'muted'},'Suche läuft …'));
     let l;try{l=await dnbSearch(ti.value,au.value,ja.value.trim())}catch{res.replaceChildren(h('p',{class:'err'},'Die Nationalbibliothek ist gerade nicht erreichbar.'));return false}
-    res.replaceChildren(...(l.length?l.map(x=>h('button',{type:'button',onclick:()=>{Object.assign(t,pickT(x));Object.assign(e,pickE(x));d.close();draft.hinweis='Prüfe die übernommenen Angaben.';render(true)}},h('strong',{},x.titel),h('br'),[x.autoren.join('; '),x.verlag,x.jahr].filter(Boolean).join(', '))):[h('p',{},'Nichts gefunden. Weniger Wörter oder kein Jahr helfen oft.')]));return false},'main'],['Schließen',()=>{}]]);
+    res.replaceChildren(...(l.length?l.map(x=>h('button',{type:'button',onclick:()=>{Object.assign(t,pickT(x));Object.assign(e,pickE(x));d.close();draft.hinweis='Prüfe die übernommenen Angaben.';render(true)}},h('strong',{},x.titel),h('br'),[namen(x.autoren),x.verlag,x.jahr].filter(Boolean).join(', '))):[h('p',{},'Nichts gefunden. Weniger Wörter oder kein Jahr helfen oft.')]));return false},'main'],['Schließen',()=>{}]]);
 }
 async function saveDraft(){
   const {t,e}=draft;t.titel=t.titel.trim();if(!t.titel){toast('Trage zuerst einen Titel ein.');return false}
   if(e.isbn){const i=normalizeIsbn(e.isbn);if(!i){toast('Die ISBN ist nicht gültig. Korrigiere sie oder lass das Feld leer.');return false}e.isbn=i}
   if(draft.neu&&!draft.titelId){
-    const same=live('titel').find(x=>fold(x.titel)===fold(t.titel)&&fold(x.autoren?.[0])===fold(t.autoren?.[0]));
+    const same=live('titel').find(x=>fold(x.titel)===fold(t.titel)&&fold(nameSort(x.autoren?.[0]))===fold(nameSort(t.autoren?.[0])));
     if(same){const a=await ask('Titel schon vorhanden','„'+same.titel+'“ ist bereits erfasst. Ist das ein weiteres Exemplar, etwa eine andere Ausgabe oder ein Hörbuch?',[['Weiteres Exemplar','ja','main'],['Eigener Titel','nein'],['Abbrechen',null]]);if(!a)return false;if(a==='ja'){draft.titelId=same.id;Object.assign(t,{...same})}}
   }
   const tid=draft.titelId||uid(),ops=[],ex={...e,id:draft.exemplarId||uid(),titelId:tid,erfasst:e.erfasst||new Date().toISOString()};
@@ -283,7 +285,7 @@ async function saveDraft(){
 function viewBook(id){
   const t=get('titel',id);if(!t)return [h('h1',{},'Buch nicht gefunden'),h('a',{class:'btn',href:'#/'},'Zur Liste')];
   const ex=copiesOf(id),le=readsOf(id),row=(k,v)=>v?[h('dt',{},k),h('dd',{},v)]:[];
-  return [h('div',{class:'head'},thumb(ex.find(e=>e.bildId)?.bildId,t.titel,true),h('div',{},h('h1',{style:'font-size:calc(23px*var(--z));margin-bottom:6px'},t.titel),t.untertitel&&h('p',{},t.untertitel),h('p',{class:'muted'},t.autoren?.join('; ')||''),t.genre?.length?h('p',{class:'small'},t.genre.join(', ')):null)),
+  return [h('div',{class:'head'},thumb(ex.find(e=>e.bildId)?.bildId,t.titel,true),h('div',{},h('h1',{style:'font-size:calc(23px*var(--z));margin-bottom:6px'},t.titel),t.untertitel&&h('p',{},t.untertitel),h('p',{class:'muted'},namen(t.autoren)),t.genre?.length?h('p',{class:'small'},t.genre.join(', ')):null)),
     ...ex.map(e=>h('section',{},h('h2',{},ARTEN[e.art]+(ex.length>1&&e.jahr?' ('+e.jahr+')':'')),h('dl',{},row('Ort',pathOf(e.ortId)||'ohne Ort'),row('Eigentümer',get('personen',e.eigentuemerId)?.name),row('Verlag',[e.verlag,e.jahr].filter(Boolean).join(', ')),row('Umfang',e.umfang),row('ISBN',e.isbn),row('Zustand',e.zustand)),
       e.fotos?.length?h('div',{class:'fotos'},e.fotos.map(f=>{const b=h('button',{class:'thumb','aria-label':FOTO[f.art]+' groß anzeigen',onclick:()=>showPhoto(f)});imageUrl(f.bildId).then(u=>u&&b.replaceChildren(h('img',{src:u,alt:''})));return h('div',{},b,h('span',{},FOTO[f.art]))})):null,
       h('div',{class:'two'},h('button',{onclick:()=>{draft={neu:false,titelId:id,exemplarId:e.id,t:{...t,autoren:[...(t.autoren||[])]},e:{...e},bild:null};go('#/form')}},'Bearbeiten'),h('button',{onclick:()=>moveDialog(e)},'Umstellen')))),
