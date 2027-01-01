@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION='0.3.0';
+const APP_VERSION='0.3.1';
 const SPRACHEN={ger:'Deutsch',eng:'Englisch',fre:'Französisch',ita:'Italienisch',spa:'Spanisch',dut:'Niederländisch',cze:'Tschechisch',hun:'Ungarisch',lat:'Latein'};
 const $=id=>document.getElementById(id),main=$('main');
 const ARTEN={buch:'Buch',hoerbuch:'Hörbuch',ebook:'E-Book'},ORT={raum:'Raum',regal:'Regal',fach:'Fach',digital:'Digitaler Ort'},FOTO={ruecken:'Buchrücken',hinten:'Rückseite',titelseite:'Titelseite',weiteres:'Weiteres Foto'},STATUS={gelesen:'Gelesen',nicht:'Nicht gelesen',begonnen:'Begonnen',geplant:'Geplant'};
@@ -381,8 +381,13 @@ async function restore(b,was){
 
 /* Update und Start */
 let reg=null;
-const offerUpdate=()=>{$('update').hidden=!reg?.waiting};
-async function checkUpdate(){if(!reg){toast('Updates sind hier nicht verfügbar.');return}try{await reg.update();setTimeout(()=>{offerUpdate();toast(reg.waiting||reg.installing?'Neue Version wird bereitgestellt.':'Du hast die neueste Version.')},800)}catch{toast('Keine Verbindung.')}}
+// Die wartende Version nennt ihre Nummer selbst. Antwortet sie nicht, bleibt der Hinweis ohne Nummer.
+const swVersion=w=>new Promise(ok=>{if(!w)return ok('');const c=new MessageChannel();c.port1.onmessage=e=>ok(String(e.data||''));setTimeout(()=>ok(''),1500);w.postMessage('version',[c.port2])});
+async function offerUpdate(){
+  const w=reg?.waiting;if(!w){$('update').hidden=true;return ''}
+  const v=await swVersion(w);$('updateText').replaceChildren(h('strong',{},v?'Version '+v+' bereit':'Neue Version bereit'),h('span',{class:'small'},'Installiert: '+APP_VERSION));$('update').hidden=!reg.waiting;return v;
+}
+async function checkUpdate(){if(!reg){toast('Updates sind hier nicht verfügbar.');return}try{await reg.update();setTimeout(async()=>{const v=await offerUpdate();toast(v?'Version '+v+' ist bereit.':reg.waiting||reg.installing?'Neue Version wird bereitgestellt.':'Du hast die neueste Version ('+APP_VERSION+').')},800)}catch{toast('Keine Verbindung.')}}
 $('doUpdate').onclick=()=>working('App wird aktualisiert …',async()=>{await internalBackup('Vor Update');let once=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!once){once=true;location.reload()}});reg.waiting.postMessage('aktualisieren');await new Promise(r=>setTimeout(r,8000))});
 async function initSw(){
   if(!('serviceWorker' in navigator))return;

@@ -43,3 +43,4 @@ input[type=date]{-webkit-appearance:none;appearance:none;min-width:0!important;m
 #kopf{display:flex;align-items:center;justify-content:center;gap:9px;padding:14px 16px 0;font-size:calc(24px*var(--z))}#kopf svg{width:1.25em;height:1.25em;fill:none;stroke:var(--acc);stroke-width:1.8}#kopf b{color:var(--acc)}#kopf i{font:700 11px/1 system-ui,sans-serif;border:1px solid var(--acc);border-radius:7px;padding:5px 7px;background:var(--soft)}
 .ortlink{display:block;color:var(--acc)}.ortchip{width:auto!important;max-width:100%;min-height:40px;padding:8px 14px;border-radius:20px;border-color:var(--acc);background:var(--soft);font-weight:500;text-align:left}
 .audliste{max-height:44dvh;overflow:auto;border-top:1px solid var(--line);margin:10px 0}.audliste input[type=checkbox]{width:22px;height:22px;margin:0 4px 0 0;accent-color:var(--acc)}
+#updateText strong,#updateText .small{display:block}#updateText .small{color:var(--muted)}
