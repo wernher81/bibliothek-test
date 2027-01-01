@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION='0.3.1';
+const APP_VERSION='0.3.2';
 const SPRACHEN={ger:'Deutsch',eng:'Englisch',fre:'Französisch',ita:'Italienisch',spa:'Spanisch',dut:'Niederländisch',cze:'Tschechisch',hun:'Ungarisch',lat:'Latein'};
 const $=id=>document.getElementById(id),main=$('main');
 const ARTEN={buch:'Buch',hoerbuch:'Hörbuch',ebook:'E-Book'},ORT={raum:'Raum',regal:'Regal',fach:'Fach',digital:'Digitaler Ort'},FOTO={ruecken:'Buchrücken',hinten:'Rückseite',titelseite:'Titelseite',weiteres:'Weiteres Foto'},STATUS={gelesen:'Gelesen',nicht:'Nicht gelesen',begonnen:'Begonnen',geplant:'Geplant'};
@@ -57,8 +57,8 @@ function viewBooks(){
   const list=h('ul',{class:'list'}),count=h('p',{class:'muted',role:'status'}),total=live('titel').length;
   const fill=()=>{
     const r=filtered();count.textContent=r.length===total?plural(total,'Titel','Titel'):r.length+' von '+total+' Titeln';
-    list.replaceChildren(...r.map(({t,ex,le})=>{const read=le.filter(l=>l.status==='gelesen').map(l=>get('personen',l.personId)?.name).filter(Boolean);
-      return h('li',{},h('a',{class:'item',href:'#/buch/'+t.id},thumb(ex.find(e=>e.bildId)?.bildId,t.titel),h('div',{},h('h3',{},t.titel),h('p',{class:'muted'},namen(t.autoren)),h('p',{},[...new Set(ex.map(e=>(e.art!=='buch'?ARTEN[e.art]+', ':'')+(pathShort(e.ortId)||'ohne Ort')))].join(' · ')),read.length?h('p',{class:'muted'},'Gelesen: '+[...new Set(read)].join(', ')):null)))}));
+    list.replaceChildren(...r.map(({t,ex,le})=>{const wer=s=>[...new Set(le.filter(l=>l.status===s).map(l=>get('personen',l.personId)?.name).filter(Boolean))],read=wer('gelesen');
+      return h('li',{},h('a',{class:'item',href:'#/buch/'+t.id},thumb(ex.find(e=>e.bildId)?.bildId,t.titel),h('div',{},h('h3',{},t.titel),h('p',{class:'muted'},namen(t.autoren)),h('p',{},[...new Set(ex.map(e=>(e.art!=='buch'?ARTEN[e.art]+', ':'')+(pathShort(e.ortId)||'ohne Ort')))].join(' · ')),read.length?h('p',{class:'muted'},'Gelesen: '+[...new Set(read)].join(', ')):null,wer('begonnen').length?h('p',{class:'muted'},'Begonnen: '+wer('begonnen').join(', ')):null)))}));
   };
   const sel=(k,opts)=>h('select',{value:F[k],onchange:e=>{F[k]=e.target.value;fill();mark()}},opts),o=(v,t)=>h('option',{value:v},t);
   const sum=h('summary',{}),mark=()=>{const n=['ort','art','genre','lesen'].filter(k=>F[k]).length;sum.textContent='Filter und Sortierung'+(n?' ('+n+' aktiv)':'');reset.hidden=!n;chip.hidden=!F.ort;chip.textContent=F.ort==='-'?'✕  Ohne Ort':'✕  '+pathBack(F.ort)};
@@ -94,7 +94,7 @@ function viewAdd(){
       h('form',{onsubmit:e=>{e.preventDefault();const i=normalizeIsbn(isbn.value);if(!i){toast('Diese ISBN ist nicht gültig. Prüfe die Ziffern.');return}gotIsbn(i)}},field('ISBN eintippen',isbn),h('button',{},'Buch suchen'))),
     h('section',{},h('h2',{},'Buch ohne ISBN'),h('p',{class:'muted'},'Fotografiere den Umschlag oder die Titelseite. Die App liest den Text, du tippst Titel und Autor an.'),
       photoButtons(noIsbnPhoto),h('button',{onclick:()=>openDraft({})},'Ganz von Hand eingeben')),
-    h('section',{},h('h2',{},'Hörbücher aus Audible'),h('p',{class:'muted'},'Öffne in Audible „Bibliothek“ › „Hörbücher“ und mache beim Scrollen Bildschirmfotos, die sich etwas überlappen. Wähle sie dann hier alle auf einmal aus.'),h('input',{type:'file',id:'audiblefotos',class:'hide',accept:'image/*',multiple:true,onchange:e=>{const f=[...e.target.files];e.target.value='';if(f.length)importAudible(f)}}),h('label',{class:'btn',for:'audiblefotos'},'Bildschirmfotos wählen'))];
+    h('section',{},h('h2',{},'Hörbücher aus Audible'),h('p',{class:'muted'},'Öffne in Audible „Bibliothek“ › „Hörbücher“ und mache beim Scrollen Bildschirmfotos, die sich etwas überlappen. Wähle sie dann hier aus. Bei vorhandenen Hörbüchern ergänzt die App fehlende Titelbilder und den Lesestatus.'),h('input',{type:'file',id:'audiblefotos',class:'hide',accept:'image/*',multiple:true,onchange:e=>{const f=[...e.target.files];e.target.value='';if(f.length)importAudible(f)}}),h('label',{class:'btn',for:'audiblefotos'},'Bildschirmfotos wählen'),audOffen().length>0&&h('button',{onclick:audNachtragen},'Gekürzte Titel ergänzen ('+audOffen().length+')'))];
 }
 async function startScan(){const r=await scanCamera();if(r?.isbns)await gotIsbns(r.isbns);else if(r?.foto)await isbnPhoto(r.foto)}
 async function isbnPhoto(file){
