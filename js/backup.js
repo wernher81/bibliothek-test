@@ -45,13 +45,19 @@ async function replaceAll(data,bilder){
   tx.objectStore('meta').put({id:'offen',wert:1});
   await finish(tx);dropUrls();await loadAll();channel?.postMessage('neu');
 }
+// Acht bleiben. Muss eine weichen, trifft es zuerst überzählige Update-Sicherungen, damit viele Updates an einem Tag nicht die täglichen verdrängen.
+function trimInternal(list){
+  const keep=[...list],weg=[];
+  while(keep.length>8){const up=keep.filter(s=>s.anlass==='Vor Update'),x=up.length>3?up[up.length-1]:keep[keep.length-1];keep.splice(keep.indexOf(x),1);weg.push(x)}
+  return {keep,weg};
+}
 async function internalBackup(anlass){
   const data=snapshotData();if(!TABLES.some(t=>data[t].length))return;
   let tx=dbh.transaction('sicherungen','readwrite');tx.objectStore('sicherungen').put({id:uid(),erstellt:new Date().toISOString(),anlass,...countData(data),daten:JSON.stringify(data)});await finish(tx);
-  const list=await internalList();
-  tx=dbh.transaction('sicherungen','readwrite');for(const s of list.slice(8))tx.objectStore('sicherungen').delete(s.id);await finish(tx);
+  const {keep,weg}=trimInternal(await internalList());
+  tx=dbh.transaction('sicherungen','readwrite');for(const s of weg)tx.objectStore('sicherungen').delete(s.id);await finish(tx);
   // Bilder erst entfernen, wenn weder Bestand noch eine interne Sicherung sie braucht.
-  const need=usedImages(data);for(const s of list.slice(0,8))for(const id of usedImages(JSON.parse(s.daten)))need.add(id);
+  const need=usedImages(data);for(const s of keep)for(const id of usedImages(JSON.parse(s.daten)))need.add(id);
   tx=dbh.transaction('bilder','readwrite');const st=tx.objectStore('bilder'),grenze=new Date(Date.now()-864e5).toISOString();
   st.openCursor().onsuccess=e=>{const c=e.target.result;if(!c)return;if(!need.has(c.key)&&(c.value.geaendert||'')<grenze)c.delete();c.continue()};
   await finish(tx);
