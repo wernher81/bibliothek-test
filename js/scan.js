@@ -13,8 +13,8 @@ async function printedIsbn(c,say){
 async function codesFromCanvas(c){
   const l=[];for(const max of [3200,2000,1300]){l.push(...eanAll(pixels(draw(c,c.width,c.height,max))));await new Promise(r=>setTimeout(r))}
   l.push(...await readZxing(c));
-  // Schief fotografierte, niedrige Strichcodes: leicht gedreht nochmals suchen.
-  if(!l.length){const k=draw(c,c.width,c.height,2000);for(const g of [-5,5,-10,10]){l.push(...eanAll(pixels(drehen(k,g))));if(l.length)break;await new Promise(r=>setTimeout(r))}}
+  // Winzige, unscharfe oder schiefe Strichcodes, zum Beispiel auf großen Bildbänden
+  if(!l.length)l.push(...FEIN.codes(c));
   return [...new Set(l)];
 }
 async function isbnsFromCanvas(c,say){
@@ -44,7 +44,7 @@ function scanCamera(){
         if(w){
           // Abwechselnd ganze Breite und vergrößerte Mitte: hilft bei kleinen Strichcodes.
           const c=n%2?draw(video,w,ht,1400,[.2,.25,.6,.5]):draw(video,w,ht,1280,[0,.2,1,.6]);
-          let isbns=eanAll(pixels(c));if(!isbns.length&&n%3===0)isbns=await readZxing(c);n++;
+          let isbns=eanAll(pixels(c));if(!isbns.length&&n%3===0)isbns=await readZxing(c);if(!isbns.length&&n%10===9)isbns=FEIN.codes(c,FEIN.stellen(c).slice(0,2));n++;
           if(isbns.length&&on){out={isbns};navigator.vibrate?.(60);d.close();return}
         }
         if(!hint&&performance.now()-t0>5000){hint=true;foto.classList.add('main');msg.textContent='Noch nichts erkannt. Etwas mehr Abstand hilft oft, oder du fotografierst die ISBN.'}

@@ -1,7 +1,7 @@
 'use strict';
 // Offline-Betrieb. Beim Veröffentlichen VERSION erhöhen (gleich wie APP_VERSION in js/app.js).
-const VERSION='0.1.7',CACHE='bibliothek-test-'+VERSION,EXTERN='bibliothek-extern-1';
-const FILES=['./','index.html','style.css','manifest.webmanifest','icon-180.png','icon-192.png','icon-512.png','js/theme.js','js/isbn.js','js/barcode.js','js/sources.js','js/db.js','js/backup.js','js/images.js','js/rand.js','js/scan.js','js/app.js',
+const VERSION='0.1.8',CACHE='bibliothek-test-'+VERSION,EXTERN='bibliothek-extern-1';
+const FILES=['./','index.html','style.css','manifest.webmanifest','icon-180.png','icon-192.png','icon-512.png','js/theme.js','js/isbn.js','js/barcode.js','js/sources.js','js/db.js','js/backup.js','js/images.js','js/rand.js','js/feincode.js','js/scan.js','js/app.js',
  'vendor/tesseract/tesseract.min.js','vendor/tesseract/worker.min.js','vendor/tesseract/core/tesseract-core-lstm.wasm.js','vendor/tesseract/lang/deu.traineddata.gz'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(FILES.map(f=>new Request(f,{cache:'reload'}))))));
 self.addEventListener('activate',e=>e.waitUntil((async()=>{
