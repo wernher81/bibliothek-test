@@ -48,6 +48,14 @@ const readsOf=id=>live('lesungen').filter(l=>l.titelId===id).sort((a,b)=>String(
 const byOrder=(a,b)=>(a.reihenfolge??0)-(b.reihenfolge??0)||a.name.localeCompare(b.name,'de',{numeric:true});
 const childrenOf=id=>live('orte').filter(o=>(o.elternId||'')===(id||'')).sort(byOrder);
 function pathOf(id){const p=[],seen=new Set();for(let o=get('orte',id);o&&!seen.has(o.id);o=get('orte',o.elternId)){seen.add(o.id);p.unshift(o.name)}return p.join(' › ')}
+// Auswahlfelder schneiden hinten ab, daher das Fach zuerst
+const pathBack=id=>pathOf(id).split(' › ').reverse().join(' · ');
+// Für Listen: ohne Raum, außer das Regal gibt es unter demselben Namen auch in einem anderen Raum
+function pathShort(id){
+  const ids=[],seen=new Set();for(let o=get('orte',id);o&&!seen.has(o.id);o=get('orte',o.elternId)){seen.add(o.id);ids.unshift(o)}
+  if(ids.length<2||live('orte').some(o=>o.art===ids[1].art&&o.id!==ids[1].id&&fold(o.name)===fold(ids[1].name)))return pathOf(id);
+  return ids.slice(1).map(o=>o.name).join(' › ');
+}
 function withChildren(id,set=new Set()){if(set.has(id))return set;set.add(id);for(const c of childrenOf(id))withChildren(c.id,set);return set}
 function placeList(parent='',depth=0){return childrenOf(parent).flatMap(o=>[{o,depth},...placeList(o.id,depth+1)])}
 const fold=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/ß/g,'ss').toLowerCase();

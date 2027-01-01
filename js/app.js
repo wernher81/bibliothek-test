@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION='0.1.11';
+const APP_VERSION='0.1.12';
 const SPRACHEN={ger:'Deutsch',eng:'Englisch',fre:'Französisch',ita:'Italienisch',spa:'Spanisch',dut:'Niederländisch',cze:'Tschechisch',hun:'Ungarisch',lat:'Latein'};
 const $=id=>document.getElementById(id),main=$('main');
 const ARTEN={buch:'Buch',hoerbuch:'Hörbuch',ebook:'E-Book'},ORT={raum:'Raum',regal:'Regal',fach:'Fach',digital:'Digitaler Ort'},FOTO={ruecken:'Buchrücken',hinten:'Rückseite',titelseite:'Titelseite',weiteres:'Weiteres Foto'},STATUS={gelesen:'Gelesen',nicht:'Nicht gelesen',begonnen:'Begonnen',geplant:'Geplant'};
@@ -36,7 +36,7 @@ function thumb(bildId,titel,big){const e=h('div',{class:'thumb'+(big?' big':''),
 /* Bücherliste */
 const F={q:'',ort:'',art:'',genre:'',lesen:'',sort:'neu'};
 let listScroll=0;
-function placeOptions(leer){return [h('option',{value:''},leer),...placeList().map(({o})=>h('option',{value:o.id},pathOf(o.id)))]}
+function placeOptions(leer){return [h('option',{value:''},leer),...placeList().map(({o})=>h('option',{value:o.id},pathBack(o.id)))]}
 function filtered(){
   const words=fold(F.q).split(/\s+/).filter(Boolean),orte=F.ort&&F.ort!=='-'?withChildren(F.ort):null,by=new Map(),reads=new Map();
   for(const e of live('exemplare'))by.set(e.titelId,[...(by.get(e.titelId)||[]),e]);
@@ -58,10 +58,11 @@ function viewBooks(){
   const fill=()=>{
     const r=filtered();count.textContent=r.length===total?plural(total,'Titel','Titel'):r.length+' von '+total+' Titeln';
     list.replaceChildren(...r.map(({t,ex,le})=>{const read=le.filter(l=>l.status==='gelesen').map(l=>get('personen',l.personId)?.name).filter(Boolean);
-      return h('li',{},h('a',{class:'item',href:'#/buch/'+t.id},thumb(ex.find(e=>e.bildId)?.bildId,t.titel),h('div',{},h('h3',{},t.titel),h('p',{class:'muted'},namen(t.autoren)),h('p',{},[...new Set(ex.map(e=>(e.art!=='buch'?ARTEN[e.art]+', ':'')+(pathOf(e.ortId)||'ohne Ort')))].join(' · ')),read.length?h('p',{class:'muted'},'Gelesen: '+[...new Set(read)].join(', ')):null)))}));
+      return h('li',{},h('a',{class:'item',href:'#/buch/'+t.id},thumb(ex.find(e=>e.bildId)?.bildId,t.titel),h('div',{},h('h3',{},t.titel),h('p',{class:'muted'},namen(t.autoren)),h('p',{},[...new Set(ex.map(e=>(e.art!=='buch'?ARTEN[e.art]+', ':'')+(pathShort(e.ortId)||'ohne Ort')))].join(' · ')),read.length?h('p',{class:'muted'},'Gelesen: '+[...new Set(read)].join(', ')):null)))}));
   };
   const sel=(k,opts)=>h('select',{value:F[k],onchange:e=>{F[k]=e.target.value;fill();mark()}},opts),o=(v,t)=>h('option',{value:v},t);
-  const sum=h('summary',{}),mark=()=>{const n=['ort','art','genre','lesen'].filter(k=>F[k]).length;sum.textContent='Filter und Sortierung'+(n?' ('+n+' aktiv)':'');reset.hidden=!n};
+  const sum=h('summary',{}),mark=()=>{const n=['ort','art','genre','lesen'].filter(k=>F[k]).length;sum.textContent='Filter und Sortierung'+(n?' ('+n+' aktiv)':'');reset.hidden=!n;chip.hidden=!F.ort;chip.textContent=F.ort==='-'?'✕  Ohne Ort':'✕  '+pathBack(F.ort)};
+  const chip=h('button',{type:'button',class:'ortchip','aria-label':'Ortsfilter aufheben',onclick:()=>{F.ort='';render()}});
   const reset=h('button',{type:'button',onclick:()=>{F.ort=F.art=F.genre=F.lesen='';render()}},'Filter zurücksetzen');
   if(F.ort&&F.ort!=='-'&&!get('orte',F.ort))F.ort='';
   const out=[h('h1',{},'Bücher')];
@@ -69,7 +70,7 @@ function viewBooks(){
   if(!total)return [...out,h('section',{},h('h2',{},'Noch keine Bücher'),h('p',{},'Lege zuerst Räume und Regale an, dann weiß die App beim Scannen gleich, wo das Buch steht.'),h('a',{class:'btn main',href:'#/orte'},'Orte anlegen'),h('a',{class:'btn',href:'#/neu'},'Erstes Buch erfassen'))];
   const genres=[...new Set(live('titel').flatMap(t=>t.genre||[]))].sort((a,b)=>a.localeCompare(b,'de'));
   out.push(h('input',{type:'search',placeholder:'Titel, Autor, ISBN, Ort …','aria-label':'Bücher suchen',value:F.q,oninput:e=>{F.q=e.target.value;fill()}}),
-    h('details',{open:!!(F.ort||F.art||F.genre||F.lesen)},sum,h('div',{class:'two'},
+    chip,h('details',{open:!!(F.art||F.genre||F.lesen)},sum,h('div',{class:'two'},
       field('Ort',sel('ort',[...placeOptions('Alle Orte'),o('-','Ohne Ort')])),field('Art',sel('art',[o('','Alle'),...Object.entries(ARTEN).map(([k,v])=>o(k,v))])),
       field('Genre',sel('genre',[o('','Alle'),...genres.map(g=>o(g,g))])),field('Gelesen',sel('lesen',[o('','Alle'),o('gelesen','Gelesen'),o('nicht','Nicht gelesen'),o('begonnen','Begonnen'),o('geplant','Geplant'),o('leer','Nichts eingetragen'),o('ungelesen','Alle ungelesenen')]))),
       field('Sortierung',sel('sort',[o('neu','Zuletzt erfasst'),o('titel','Titel'),o('autor','Autor (Nachname)'),o('ort','Ort')])),reset),count,list);
@@ -322,8 +323,8 @@ function viewPlaces(){
   const ex=live('exemplare'),n=id=>{const s=withChildren(id);return ex.filter(e=>s.has(e.ortId)).length},ohne=ex.filter(e=>!get('orte',e.ortId)).length;
   const next={raum:'Regal',regal:'Fach'};
   return [h('h1',{},'Orte'),h('section',{},!live('orte').length&&h('p',{},'Lege zuerst einen Raum an, dann Regale und bei Bedarf Fächer. Für E-Books und Hörbücher gibt es digitale Orte.'),
-    placeList().map(({o,depth})=>h('div',{class:'place',style:'padding-left:'+depth*20+'px'},h('a',{href:'#/',onclick:()=>{F.ort=o.id;F.q='';listScroll=0}},h('strong',{style:depth?'font-weight:500':''},o.name),h('span',{class:'muted small'},'  '+plural(n(o.id),'Buch','Bücher'))),next[o.art]&&h('button',{'aria-label':next[o.art]+' in '+o.name+' anlegen',onclick:()=>placeDialog(null,o)},'+ '+next[o.art]),h('button',{'aria-label':o.name+' bearbeiten',onclick:()=>placeDialog(o)},'Ändern'))),
-    ohne>0&&h('div',{class:'place'},h('a',{href:'#/',onclick:()=>{F.ort='-';F.q=''}},'Ohne Ort',h('span',{class:'muted small'},'  '+plural(ohne,'Buch','Bücher'))))),
+    placeList().map(({o,depth})=>h('div',{class:'place',style:'padding-left:'+depth*20+'px'},h('a',{href:'#/',onclick:()=>{F.ort=o.id;F.q='';listScroll=0}},h('strong',{style:depth?'font-weight:500':''},o.name),h('span',{class:'small ortlink'},plural(n(o.id),'Buch','Bücher')+' ansehen ›')),next[o.art]&&h('button',{'aria-label':next[o.art]+' in '+o.name+' anlegen',onclick:()=>placeDialog(null,o)},'+ '+next[o.art]),h('button',{'aria-label':o.name+' bearbeiten',onclick:()=>placeDialog(o)},'Ändern'))),
+    ohne>0&&h('div',{class:'place'},h('a',{href:'#/',onclick:()=>{F.ort='-';F.q=''}},'Ohne Ort',h('span',{class:'small ortlink'},plural(ohne,'Buch','Bücher')+' ansehen ›')))),
     h('button',{class:'main',onclick:()=>placeDialog(null,null,'raum')},'Raum anlegen'),h('button',{onclick:()=>placeDialog(null,null,'digital')},'Digitalen Ort anlegen')];
 }
 function placeDialog(o,eltern,art){
