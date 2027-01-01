@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION='0.2.0';
+const APP_VERSION='0.3.0';
 const SPRACHEN={ger:'Deutsch',eng:'Englisch',fre:'Französisch',ita:'Italienisch',spa:'Spanisch',dut:'Niederländisch',cze:'Tschechisch',hun:'Ungarisch',lat:'Latein'};
 const $=id=>document.getElementById(id),main=$('main');
 const ARTEN={buch:'Buch',hoerbuch:'Hörbuch',ebook:'E-Book'},ORT={raum:'Raum',regal:'Regal',fach:'Fach',digital:'Digitaler Ort'},FOTO={ruecken:'Buchrücken',hinten:'Rückseite',titelseite:'Titelseite',weiteres:'Weiteres Foto'},STATUS={gelesen:'Gelesen',nicht:'Nicht gelesen',begonnen:'Begonnen',geplant:'Geplant'};
@@ -93,7 +93,8 @@ function viewAdd(){
       photoButtons(isbnPhoto,'ISBN fotografieren','ISBN aus Galerie'),
       h('form',{onsubmit:e=>{e.preventDefault();const i=normalizeIsbn(isbn.value);if(!i){toast('Diese ISBN ist nicht gültig. Prüfe die Ziffern.');return}gotIsbn(i)}},field('ISBN eintippen',isbn),h('button',{},'Buch suchen'))),
     h('section',{},h('h2',{},'Buch ohne ISBN'),h('p',{class:'muted'},'Fotografiere den Umschlag oder die Titelseite. Die App liest den Text, du tippst Titel und Autor an.'),
-      photoButtons(noIsbnPhoto),h('button',{onclick:()=>openDraft({})},'Ganz von Hand eingeben'))];
+      photoButtons(noIsbnPhoto),h('button',{onclick:()=>openDraft({})},'Ganz von Hand eingeben')),
+    h('section',{},h('h2',{},'Hörbücher aus Audible'),h('p',{class:'muted'},'Öffne in Audible „Bibliothek“ › „Hörbücher“ und mache beim Scrollen Bildschirmfotos, die sich etwas überlappen. Wähle sie dann hier alle auf einmal aus.'),h('input',{type:'file',id:'audiblefotos',class:'hide',accept:'image/*',multiple:true,onchange:e=>{const f=[...e.target.files];e.target.value='';if(f.length)importAudible(f)}}),h('label',{class:'btn',for:'audiblefotos'},'Bildschirmfotos wählen'))];
 }
 async function startScan(){const r=await scanCamera();if(r?.isbns)await gotIsbns(r.isbns);else if(r?.foto)await isbnPhoto(r.foto)}
 async function isbnPhoto(file){

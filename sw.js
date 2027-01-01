@@ -1,9 +1,9 @@
 'use strict';
 // Offline-Betrieb. Beim Veröffentlichen VERSION erhöhen (gleich wie APP_VERSION in js/app.js).
-const VERSION='0.2.0',CACHE='bibliothek-test-'+VERSION,EXTERN='bibliothek-extern-1';
+const VERSION='0.3.0',CACHE='bibliothek-test-'+VERSION,EXTERN='bibliothek-extern-1';
 // Texterkennung (5 MB) liegt getrennt und überdauert Updates. Nummer erhöhen, wenn sich eine dieser Dateien ändert.
 const OCR='bibliothek-ocr-1';
-const FILES=['./','index.html','style.css','manifest.webmanifest','icon-180.png','icon-192.png','icon-512.png','js/theme.js','js/isbn.js','js/barcode.js','js/sources.js','js/db.js','js/backup.js','js/images.js','js/rand.js','js/feincode.js','js/scan.js','js/csv.js','js/app.js'];
+const FILES=['./','index.html','style.css','manifest.webmanifest','icon-180.png','icon-192.png','icon-512.png','js/theme.js','js/isbn.js','js/barcode.js','js/sources.js','js/db.js','js/backup.js','js/images.js','js/rand.js','js/feincode.js','js/scan.js','js/csv.js','js/audible.js','js/app.js'];
 const OCRFILES=['vendor/tesseract/tesseract.min.js','vendor/tesseract/worker.min.js','vendor/tesseract/core/tesseract-core-lstm.wasm.js','vendor/tesseract/lang/deu.traineddata.gz'];
 self.addEventListener('install',e=>e.waitUntil((async()=>{
   await (await caches.open(CACHE)).addAll(FILES.map(f=>new Request(f,{cache:'reload'})));
