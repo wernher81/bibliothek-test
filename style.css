@@ -44,3 +44,10 @@ input[type=date]{-webkit-appearance:none;appearance:none;min-width:0!important;m
 .ortlink{display:block;color:var(--acc)}.ortchip{width:auto!important;max-width:100%;min-height:40px;padding:8px 14px;border-radius:20px;border-color:var(--acc);background:var(--soft);font-weight:500;text-align:left}
 .audliste{max-height:44dvh;overflow:auto;border-top:1px solid var(--line);margin:10px 0}.audliste input[type=checkbox]{width:22px;height:22px;margin:0 4px 0 0;accent-color:var(--acc)}
 #updateText strong,#updateText .small{display:block}#updateText .small{color:var(--muted)}
+.ortfoto{padding:0;overflow:hidden}.ortfoto>:not(.ortleiste):not(.ortrahmen){margin-left:16px;margin-right:16px}.ortfoto>details:last-child{margin:4px 16px 10px!important}
+.ortleiste{display:flex;justify-content:space-between;gap:12px;align-items:baseline;background:#202039;color:#fff;padding:10px 16px;font-size:calc(15px*var(--z))}.ortleiste strong{min-width:0;overflow-wrap:anywhere}.ortleiste span{color:#ffb547;white-space:nowrap}
+.ortrahmen{overflow:auto;-webkit-overflow-scrolling:touch}.ortbild{position:relative}.ortbild img{display:block;width:100%}.ortrahmen.zoom{max-height:72dvh}.ortrahmen.zoom .ortbild{width:300%}
+.marke{position:absolute;width:auto;max-width:60%;min-height:0;margin:0;padding:5px 10px;transform:translate(-50%,-50%);background:#202039d9;color:#fff;border:1px solid #ffffff80;border-radius:8px;font-size:calc(14px*var(--z));line-height:1.25}.marke:after{content:"";position:absolute;inset:-8px -4px}.ordnen .marke{touch-action:none;background:#ffb547;color:#1c1408;cursor:grab}
+.place .ortmini{width:46px;height:46px;min-height:0;flex:none;padding:0;border-radius:8px;background:var(--soft);display:grid;place-items:center;overflow:hidden}.ortmini svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.7}.ortmini img{width:46px;height:46px;object-fit:cover;display:block}
+.nach{padding:10px 0;border-bottom:1px solid var(--line)}.nach .check span{min-width:0;overflow-wrap:anywhere}.nach .check input{flex:none}
+.place .plus{padding-left:6px;padding-right:6px}

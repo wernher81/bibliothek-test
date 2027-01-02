@@ -54,24 +54,25 @@ function csvDatum(v){let m;if(m=v.match(/^(\d{4})[-/](\d\d?)[-/](\d\d?)/))return
 function csvStatus(v){const s=csvKey(v);for(const [k,t] of Object.entries(STATUS))if(s===csvKey(t))return k;return {ja:'gelesen',yes:'gelesen',x:'gelesen',read:'gelesen',true:'gelesen',nein:'nicht',no:'nicht',false:'nicht',ungelesen:'nicht',unread:'nicht','to read':'geplant','currently reading':'begonnen'}[s]||''}
 // Plant den Import, ohne etwas zu speichern. Liefert Datensätze und eine Übersicht.
 function csvPlan(rows,map,opt){
-  const ops=[],z={neu:0,da:0,andereArt:0,ohneTitel:0,isbnFalsch:0,orte:[],personen:[],leser:0},val=(r,f)=>map[f]===undefined?'':r[map[f]]||'',key=(t,a)=>fold(t).replace(/\s+/g,' ')+'|'+fold(nameSort(a));
+  const ops=[],z={neu:0,da:0,andereArt:0,ohneTitel:0,isbnFalsch:0,ortNeu:0,orte:[],personen:[],leser:0},val=(r,f)=>map[f]===undefined?'':r[map[f]]||'',key=(t,a)=>fold(t).replace(/\s+/g,' ')+'|'+fold(nameSort(a));
   const isbns=new Map(live('exemplare').filter(e=>e.isbn).map(e=>[e.isbn,e.titelId])),titel=new Map(live('titel').map(t=>[key(t.titel,t.autoren?.[0]),t.id])),neue=new Map();
   const orte=live('orte').map(o=>({...o})),pers=live('personen').map(p=>({...p})),reads=new Set(live('lesungen').map(l=>[l.titelId,l.personId,l.status,l.datum].join('|')));
   const ort=(eltern,art,name)=>{let o=orte.find(x=>(x.elternId||'')===eltern&&fold(x.name)===fold(name));if(!o){o={id:uid(),name,art,elternId:eltern,reihenfolge:orte.filter(x=>(x.elternId||'')===eltern).reduce((m,x)=>Math.max(m,x.reihenfolge??0),0)+1};orte.push(o);ops.push(['orte',o]);z.orte.push(name)}return o.id};
   const person=name=>{let p=pers.find(x=>fold(x.name)===fold(name));if(!p){p={id:uid(),name,haushalt:true};pers.push(p);ops.push(['personen',p]);z.personen.push(name)}return p.id};
-  const jetzt=Date.now();
+  const jetzt=Date.now(),ortVon=r=>{let id='';const wege=['raum','regal','fach'].map(f=>val(r,f)).filter(Boolean),dig=val(r,'digital');if(dig)return ort('','digital',dig);wege.forEach((n,i)=>{id=ort(id,['raum','regal','fach'][i],n)});return id||opt.ort||''};
+  // Vorhandene Bücher ohne Ort bekommen den Ort aus der Liste
+  const fertig=new Set(),ortNach=(r,tid,art,isbn)=>{const e=copiesOf(tid).find(x=>x.art===art&&!get('orte',x.ortId)&&!fertig.has(x.id)&&(!isbn||!x.isbn||x.isbn===isbn));if(!e)return;const id=ortVon(r);if(!id)return;fertig.add(e.id);ops.push(['exemplare',{...e,ortId:id}]);z.ortNeu++};
   rows.forEach((r,nr)=>{
     const name=val(r,'titel');if(!name){z.ohneTitel++;return}
     const roh=val(r,'isbn'),isbn=normalizeIsbn(roh);if(roh&&!isbn)z.isbnFalsch++;
     const autoren=splitList(val(r,'autoren')),k=key(name,autoren[0]),alt=(isbn&&isbns.get(isbn))||titel.get(k);
     const a=fold(val(r,'art')),art=/hor|audio/.test(a)?'hoerbuch':/e-?book|ebook|kindle|epub/.test(a)?'ebook':'buch';
     // Dasselbe Werk in anderer Form (Buch und Hörbuch) ist keine Dublette, sondern ein weiteres Exemplar.
-    if(alt){if(!(isbn&&isbns.has(isbn))&&!copiesOf(alt).some(e=>e.art===art))z.andereArt++;else{z.da++;if(!opt.doppelte)return}}
+    if(alt){if(!(isbn&&isbns.has(isbn))&&!copiesOf(alt).some(e=>e.art===art))z.andereArt++;else{z.da++;if(!opt.doppelte){ortNach(r,alt,art,isbn);return}}}
     let tid=alt||neue.get(k);
     if(!tid){tid=uid();neue.set(k,tid);const sp=val(r,'sprache'),code=Object.keys(SPRACHEN).find(c=>c===sp||fold(SPRACHEN[c])===fold(sp));
       ops.push(['titel',{...blankT(),id:tid,titel:name,untertitel:val(r,'untertitel'),autoren,reihe:val(r,'reihe'),band:val(r,'band'),genre:csvListe(val(r,'genre')),sprache:code||sp,schlagwoerter:csvListe(val(r,'schlagwoerter')),notiz:val(r,'notiz')}])}
-    let ortId='';const wege=['raum','regal','fach'].map(f=>val(r,f)).filter(Boolean),dig=val(r,'digital');
-    if(dig)ortId=ort('','digital',dig);else if(wege.length)wege.forEach((n,i)=>{ortId=ort(ortId,['raum','regal','fach'][i],n)});else ortId=opt.ort||'';
+    const ortId=ortVon(r);
     const eig=val(r,'eigentuemer'),tag=csvDatum(val(r,'erfasst'));
     const bild=opt.bilder?.[nr];if(bild)ops.push(['bilder',bild]);
     ops.push(['exemplare',{...blankE(),id:uid(),titelId:tid,bildId:bild?.id||'',isbn,art,verlag:val(r,'verlag'),jahr:val(r,'jahr').match(/\d{4}/)?.[0]||'',umfang:/^\d+$/.test(val(r,'umfang'))?val(r,'umfang')+' Seiten':val(r,'umfang'),ortId,zustand:val(r,'zustand'),eigentuemerId:eig?person(eig):'',
@@ -94,6 +95,7 @@ async function importCsv(file){
     info.replaceChildren(...[h('p',{},h('strong',{},plural(z.neu,'Buch wird','Bücher werden')+' angelegt.'),bsp.length?' Zum Beispiel '+bsp.join(', ')+'.':''),
       map.titel===undefined&&h('p',{class:'hinweis'},'Es wurde keine Spalte für den Titel gefunden. Ordne sie unten zu.'),
       z.da&&h('p',{},plural(z.da,'Buch ist','Bücher sind')+' schon vorhanden und '+(opt.doppelte?(z.da===1?'kommt':'kommen')+' als weiteres Exemplar dazu.':(z.da===1?'wird':'werden')+' übersprungen.')),
+      z.ortNeu&&h('p',{},(z.ortNeu===1?'Ein vorhandenes Buch bekommt':z.ortNeu+' vorhandene Bücher bekommen')+' den Ort aus der Liste, weil bisher keiner eingetragen ist.'),
       z.andereArt&&h('p',{},z.andereArt+' Titel gibt es schon in anderer Form, zum Beispiel als Hörbuch. Das neue Exemplar kommt dort dazu.'),
       z.orte.length&&h('p',{},'Neue Orte: '+kurz(z.orte)+'.'),z.personen.length&&h('p',{},'Neue Personen: '+kurz(z.personen)+'.'),
       z.isbnFalsch&&h('p',{},plural(z.isbnFalsch,'ISBN ist','ISBN sind')+' ungültig und '+(z.isbnFalsch===1?'bleibt':'bleiben')+' leer. Oft hat Excel die lange Nummer gekürzt.'),
@@ -103,6 +105,14 @@ async function importCsv(file){
   dialog('Liste importieren',[info,field('Schon vorhandene Bücher',h('select',{value:'',onchange:e=>{opt.doppelte=!!e.target.value;zeig()}},h('option',{value:''},'Überspringen'),h('option',{value:'1'},'Als weiteres Exemplar anlegen'))),
     field('Bücher ohne Ortsangabe kommen nach',h('select',{value:'',onchange:e=>{opt.ort=e.target.value;zeig()}},placeOptions('Kein Ort'))),
     h('details',{open:map.titel===undefined},h('summary',{},'Spalten zuordnen'),h('div',{class:'two'},spalten))],[
-    ['Importieren',async()=>{if(!plan.z.neu){toast('Es gibt nichts zu importieren.');return false}const n=plan.z.neu;
-      const ok=await working('Bücher werden importiert …',async()=>{await internalBackup('Vor Import');await save(plan.ops);return true});if(!ok)return false;render();toast(plural(n,'Buch','Bücher')+' importiert. Rückgängig geht es über „Interne Sicherungen“.')},'main'],['Abbrechen',()=>{}]]);
+    ['Importieren',async()=>{const n=plan.z.neu,m=plan.z.ortNeu;if(!n&&!m){toast('Es gibt nichts zu importieren.');return false}
+      const ok=await working('Bücher werden importiert …',async()=>{await internalBackup('Vor Import');await save(plan.ops);return true});if(!ok)return false;render();toast([n&&plural(n,'Buch','Bücher')+' importiert',m&&plural(m,'Ort','Orte')+' ergänzt'].filter(Boolean).join(', ')+'. Rückgängig geht es über „Interne Sicherungen“.')},'main'],['Abbrechen',()=>{}]]);
+}
+
+// Liste aus der Zwischenablage, etwa aus einer Antwort von Claude
+function listeEinfuegen(){
+  const t=h('textarea',{rows:8,placeholder:'Titel;Autoren;Raum;Regal;Fach','aria-label':'Bücherliste',autocapitalize:'off',spellcheck:'false'});
+  dialog('Liste einfügen',[h('p',{class:'muted small'},'Kopiere die ganze Liste samt erster Zeile mit den Spaltennamen und füge sie hier ein.'),t],[
+    ['Weiter',()=>{const s=t.value.split(/\r?\n/).filter(z=>!/^\s*```/.test(z)).join('\n').trim();if(!s){toast('Füge zuerst die Liste ein.');return false}setTimeout(()=>importCsv(new Blob([s])))},'main'],
+    navigator.clipboard?.readText?['Aus Zwischenablage holen',async()=>{try{t.value=await navigator.clipboard.readText()}catch{toast('Tippe in das Feld und wähle „Einsetzen“.')}return false}]:null,['Abbrechen',()=>{}]].filter(Boolean));
 }

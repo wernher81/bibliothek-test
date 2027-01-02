@@ -1,0 +1,118 @@
+'use strict';
+// Fotos von Räumen, Schränken und Fächern. Namen und Datum liegen als Ebene darüber und werden erst beim Teilen eingezeichnet.
+// Datensatz am Ort: fotos:[{bildId,datum:'JJJJ-MM-TT',marken:{ortId:[x,y]}}], x und y als Anteil von Breite und Höhe.
+const heute=()=>new Date().toLocaleDateString('sv-SE');
+// Aufnahmedatum aus den EXIF-Angaben eines JPEG, sonst ''
+function exifDatum(buf){
+  try{
+    const v=new DataView(buf);if(v.getUint16(0)!==0xffd8)return '';
+    for(let p=2;p+4<v.byteLength;){
+      const m=v.getUint16(p),n=v.getUint16(p+2);if(m>>8!==0xff||m===0xffda)return '';
+      if(m===0xffe1&&v.getUint32(p+4)===0x45786966){
+        const t=p+10,le=v.getUint16(t)===0x4949,ifd=o=>{const r={},k=v.getUint16(t+o,le);for(let i=0;i<k;i++){const a=t+o+2+i*12;r[v.getUint16(a,le)]=v.getUint32(a+8,le)}return r};
+        const text=o=>{let s='';for(let i=0;i<10;i++)s+=String.fromCharCode(v.getUint8(t+o+i));return /^(19|20)\d\d:\d\d:\d\d$/.test(s)?s.replace(/:/g,'-'):''};
+        const a=ifd(v.getUint32(t+4,le)),b=a[0x8769]?ifd(a[0x8769]):{};
+        return b[0x9003]&&text(b[0x9003])||b[0x9004]&&text(b[0x9004])||a[0x132]&&text(a[0x132])||'';
+      }
+      p+=2+n;
+    }
+  }catch{}
+  return '';
+}
+const ortFotos=o=>[...(o?.fotos||[])].sort((a,b)=>String(b.datum).localeCompare(String(a.datum)));
+// Alles, was unter einem Ort liegt und auf seinem Foto stehen kann
+const ortDrunter=id=>[...withChildren(id)].filter(x=>x!==id&&get('orte',x));
+const markenText=(id,von)=>{const p=[];for(let o=get('orte',id),i=0;o&&o.id!==von&&i<5;o=get('orte',o.elternId),i++)p.unshift(o.name);return p.join(' › ')};
+// Startlage: Fächer untereinander, Schränke nebeneinander
+function markenStart(o){const k=childrenOf(o.id);return Object.fromEntries(k.map((c,i)=>{const a=Math.round((i+.5)/k.length*1000)/1000;return [c.id,c.art==='fach'?[.5,a]:[a,.08]]}))}
+const ortFotoSave=(id,fn)=>{const o=get('orte',id);if(!o)throw Error('Der Ort ist nicht mehr vorhanden.');return save([['orte',{...o,fotos:fn([...(o.fotos||[])])}]])};
+async function addOrtFotos(id,files){
+  const neu=[];
+  const ok=await working('Foto wird geladen …',async()=>{
+    for(const [i,f] of files.entries()){
+      if(files.length>1)busy('Foto '+(i+1)+' von '+files.length+' wird geladen …');
+      const tag=exifDatum(await f.slice(0,262144).arrayBuffer()),bild=await canvasToImage(await fileToCanvas(f,2600),'Foto vom Ort',2600);
+      neu.push({bild,tag});
+    }
+    const o=get('orte',id);if(!o)throw Error('Der Ort ist nicht mehr vorhanden.');
+    // Steht der Schrank schon auf einem älteren Foto, bleibt die Anordnung der Namen erhalten.
+    const alt=ortFotos(o)[0]?.marken,marken=alt?{...alt}:markenStart(o);
+    await save([...neu.map(n=>['bilder',n.bild]),['orte',{...o,fotos:[...(o.fotos||[]),...neu.map(n=>({bildId:n.bild.id,datum:n.tag||heute(),marken:{...marken}}))]}]]);return true;
+  });
+  if(!ok)return;render(true);
+  const ohne=neu.filter(n=>!n.tag).length;toast(ohne?'Gespeichert. '+(neu.length===1?'Das Foto enthält':ohne+' Fotos enthalten')+' kein Aufnahmedatum, eingetragen ist heute.':plural(neu.length,'Foto','Fotos')+' gespeichert.');
+}
+// Foto mit eingeblendetem Ort, Datum und Namen. Im Anordnen-Modus lassen sich die Namen verschieben.
+function ortFoto(o,f){
+  const bild=h('div',{class:'ortbild'}),rahmen=h('div',{class:'ortrahmen'},bild),leiste=h('div',{class:'ortleiste'},h('strong',{},pathOf(o.id)),h('span',{},fmt(f.datum)));let edit=false,marken={...(f.marken||{})};
+  const male=()=>{bild.querySelectorAll('.marke').forEach(x=>x.remove());
+    for(const [id,[x,y]] of Object.entries(marken)){if(!get('orte',id)||!withChildren(o.id).has(id))continue;
+      const m=h('button',{type:'button',class:'marke',style:`left:${x*100}%;top:${y*100}%`,'aria-label':markenText(id,o.id)+(edit?' verschieben':' öffnen'),onclick:()=>{if(!edit)go('#/ort/'+id)}},markenText(id,o.id));
+      m.onpointerdown=e=>{if(!edit)return;e.preventDefault();m.setPointerCapture(e.pointerId);const r=bild.getBoundingClientRect(),gr=v=>Math.round(Math.min(.98,Math.max(.02,v))*1000)/1000,dx=e.clientX-(r.left+marken[id][0]*r.width),dy=e.clientY-(r.top+marken[id][1]*r.height);
+        m.onpointermove=w=>{marken[id]=[gr((w.clientX-dx-r.left)/r.width),gr((w.clientY-dy-r.top)/r.height)];m.style.left=marken[id][0]*100+'%';m.style.top=marken[id][1]*100+'%'};
+        m.onpointerup=m.onpointercancel=()=>{m.onpointermove=null}};
+      bild.append(m)}};
+  imageUrl(f.bildId).then(u=>{bild.prepend(u?h('img',{src:u,alt:'Foto von '+pathOf(o.id)+' vom '+fmt(f.datum)}):h('p',{class:'muted',style:'padding:16px;margin:0'},'Das Foto ist nicht vorhanden. Es steckt nur in Backups mit Bildern.'))}).catch(()=>{});
+  male();
+  const wahl=h('div',{class:'chips'}),hilfe=h('div',{hidden:true},h('p',{class:'muted small',style:'margin:10px 0 0'},'Ziehe die Namen an ihren Platz. Tippe unten an, welche zu sehen sind.'),wahl);
+  const zeigWahl=()=>wahl.replaceChildren(...ortDrunter(o.id).map(id=>h('button',{type:'button','aria-pressed':String(!!marken[id]),onclick:()=>{if(marken[id])delete marken[id];else marken[id]=[.5,.5];male();zeigWahl()}},markenText(id,o.id))));
+  const ordnen=h('button',{type:'button',onclick:async()=>{
+    if(edit){await ortFotoSave(o.id,l=>l.map(x=>x.bildId===f.bildId?{...x,marken}:x));f.marken=marken;toast('Anordnung gespeichert.')}
+    edit=!edit;rahmen.classList.toggle('ordnen',edit);if(edit)rahmen.classList.remove('zoom');hilfe.hidden=!edit;ordnen.textContent=edit?'Anordnung speichern':'Namen anordnen';male();zeigWahl()}},'Namen anordnen');
+  const zoom=h('button',{type:'button',onclick:()=>{const an=rahmen.classList.toggle('zoom');zoom.textContent=an?'Verkleinern':'Vergrößern'}},'Vergrößern');
+  return h('section',{class:'ortfoto'},leiste,rahmen,hilfe,h('div',{class:'two'},zoom,ortDrunter(o.id).length?ordnen:h('button',{type:'button',onclick:()=>teileFotos([[o,f]])},'Teilen')),
+    h('details',{style:'margin:4px 0 0'},h('summary',{},'Weitere Aktionen'),ortDrunter(o.id).length>0&&h('button',{type:'button',onclick:()=>teileFotos([[o,f]])},'Foto teilen'),h('button',{type:'button',onclick:()=>fotoDatum(o,f)},'Datum ändern'),
+      h('button',{type:'button',class:'danger',onclick:async()=>{if(!await ask('Foto löschen?','Das Foto von „'+o.name+'“ vom '+fmt(f.datum)+' wird entfernt. Die Bücher bleiben.',[['Löschen',true,'danger'],['Abbrechen',null]]))return;await working('Wird gelöscht …',async()=>{await internalBackup('Vor Löschen');await ortFotoSave(o.id,l=>l.filter(x=>x.bildId!==f.bildId))});render(true)}},'Foto löschen')));
+}
+function fotoDatum(o,f){
+  const i=h('input',{type:'date',value:f.datum,max:heute()});
+  dialog('Datum des Fotos',[field('Aufgenommen am',i)],[['Speichern',async()=>{if(!i.value){toast('Wähle ein Datum.');return false}await ortFotoSave(o.id,l=>l.map(x=>x.bildId===f.bildId?{...x,datum:i.value}:x));render(true)},'main'],['Abbrechen',()=>{}]]);
+}
+// Zum Teilen: Kopfzeile über dem Foto, damit kein Buch verdeckt wird
+async function fotoMitNamen(o,f){
+  const b=await loadImage(f.bildId);if(!b?.daten)return null;
+  const q=await fileToCanvas(new Blob([b.daten],{type:b.typ}),2600),g=Math.round(Math.max(q.width,q.height)/46),k=Math.round(g*2.2),c=document.createElement('canvas');c.width=q.width;c.height=q.height+k;
+  const x=c.getContext('2d'),schrift=(n,w=600)=>{x.font=w+' '+n+'px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif'};x.fillStyle='#202039';x.fillRect(0,0,c.width,k);x.drawImage(q,0,k);x.textBaseline='middle';
+  schrift(g,400);const tag=fmt(f.datum),tw=x.measureText(tag).width;x.fillStyle='#ffb547';x.textAlign='right';x.fillText(tag,c.width-g*.8,k/2);
+  const name=pathOf(o.id),platz=c.width-tw-g*2.6;schrift(g);const nw=x.measureText(name).width;if(nw>platz)schrift(Math.floor(g*platz/nw));x.fillStyle='#fff';x.textAlign='left';x.fillText(name,g*.8,k/2);
+  schrift(g);x.textAlign='center';
+  for(const [id,[mx,my]] of Object.entries(f.marken||{})){if(!get('orte',id)||!withChildren(o.id).has(id))continue;const t=markenText(id,o.id),w=x.measureText(t).width+g*1.2,hh=g*1.8,px=Math.min(c.width-w/2,Math.max(w/2,mx*q.width)),py=k+Math.min(q.height-hh/2,Math.max(hh/2,my*q.height));x.fillStyle='rgba(32,32,57,.85)';x.fillRect(px-w/2,py-hh/2,w,hh);x.fillStyle='#fff';x.fillText(t,px,py)}
+  const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.85));if(!blob)throw Error('Das Bild konnte nicht verarbeitet werden.');
+  return new File([blob],(name+' '+f.datum).replace(/[^\p{L}\p{N}]+/gu,'_')+'.jpg',{type:'image/jpeg'});
+}
+async function teileFotos(liste){
+  const files=await working('Fotos werden vorbereitet …',async()=>{const l=[];for(const [i,[o,f]] of liste.entries()){if(liste.length>1)busy('Foto '+(i+1)+' von '+liste.length+' wird vorbereitet …');const x=await fotoMitNamen(o,f);if(x)l.push(x)}return l});
+  if(!files)return;if(!files.length){toast('Die Fotos sind auf diesem Gerät nicht vorhanden.');return}
+  // Gleiche Namen, etwa zwei Fotos vom selben Tag, unterscheidbar machen
+  const zahl={};for(const [i,f] of files.entries()){const n=zahl[f.name]=(zahl[f.name]||0)+1;if(n>1)files[i]=new File([f],f.name.replace(/\.jpg$/,'_'+n+'.jpg'),{type:f.type})}
+  const mb=files.reduce((s,f)=>s+f.size,0)/1048576;
+  // Das iPhone öffnet das Teilen-Menü nur direkt nach einem Tipp, daher der eigene Dialog.
+  dialog(files.length===1?'Foto ist bereit':'Fotos sind bereit',[h('p',{},plural(files.length,'Foto','Fotos')+' mit eingeblendetem Ort und Datum, '+mb.toFixed(1).replace('.',',')+' MB.'),files.length>20&&h('p',{class:'hinweis'},'Das sind viele Fotos auf einmal. Teile sie eher Schrank für Schrank.')],[['Sichern oder teilen',async()=>{
+    if(navigator.canShare?.({files})){try{await navigator.share({files});return true}catch(e){if(e.name==='AbortError')return false}}
+    for(const f of files){const a=h('a',{href:URL.createObjectURL(f),download:f.name});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);await new Promise(r=>setTimeout(r,250))}return true},'main'],['Schließen',()=>{}]]);
+}
+// Nur der neueste Fototag je Ort: dieser Ort zuerst, dann die Fächer der Reihe nach
+function fotosZumTeilen(id){return [get('orte',id),...placeList(id).map(x=>x.o)].filter(Boolean).flatMap(o=>{const l=ortFotos(o);return l.filter(f=>f.datum===l[0].datum).map(f=>[o,f])})}
+function viewOrt(id){
+  const o=get('orte',id);if(!o)return [h('h1',{},'Ort nicht gefunden'),h('a',{class:'btn',href:'#/orte'},'Zu den Orten')];
+  const s=withChildren(id),n=live('exemplare').filter(e=>s.has(e.ortId)).length,l=ortFotos(o),neu=l.filter(f=>f.datum===l[0].datum),kinder=childrenOf(id),teil=fotosZumTeilen(id),eltern=get('orte',o.elternId),offen=kinder.filter(k=>!k.fotos?.length);
+  const geschw=childrenOf(o.elternId).filter(x=>x.art===o.art),i=geschw.findIndex(x=>x.id===id),nach=geschw[i+1];
+  return [h('p',{class:'small',style:'margin:0 0 4px'},h('a',{href:eltern?'#/ort/'+eltern.id:'#/orte'},'‹ '+(eltern?pathOf(eltern.id):'Alle Orte'))),h('h1',{},o.name),
+    h('button',{onclick:()=>{F.ort=id;F.q='';listScroll=0;go('#/')}},plural(n,'Buch','Bücher')+' ansehen'),
+    h('div',{style:'height:14px'}),
+    l.length?[neu.map(f=>ortFoto(o,f)),l.length>neu.length&&h('details',{style:'margin:0 0 14px'},h('summary',{},'Ältere Fotos ('+(l.length-neu.length)+')'),l.slice(neu.length).map(f=>ortFoto(o,f)))]:h('section',{},h('p',{class:'muted',style:'margin:0'},o.art==='fach'?'Noch kein Foto. Am besten gerade und aus der Nähe, sodass die Buchrücken lesbar sind. Bei breiten Fächern zwei Fotos machen.':'Noch kein Foto. Fotografiere alles auf einmal, die Namen der Fächer blendet die App ein.')),
+    h('section',{},h('h2',{},'Foto hinzufügen'),ortFotoKnoepfe(id)),
+    kinder.length>0&&h('section',{},h('h2',{},o.art==='raum'?'Schränke und Regale':'Fächer'),offen.length>0&&h('p',{class:'muted small'},plural(offen.length,'hat','haben')+' noch kein Foto.'),kinder.map(k=>h('div',{class:'place'},ortKnopf(k),h('a',{href:'#/ort/'+k.id},h('strong',{style:'font-weight:500'},k.name),h('span',{class:'small muted'},k.fotos?.length?'Foto vom '+fmt(ortFotos(k)[0].datum):'Noch kein Foto'))))),
+    nach&&h('a',{class:'btn',href:'#/ort/'+nach.id},'Weiter zu '+nach.name),
+    teil.length>1&&h('button',{class:'main',onclick:()=>teileFotos(teil)},'Alle '+teil.length+' Fotos teilen')];
+}
+function ortFotoKnoepfe(id){
+  const mk=(label,cam)=>{const fid='datei'+(++fileNo);return h('div',{},h('input',{type:'file',id:fid,class:'hide',accept:'image/*',capture:cam?'environment':null,multiple:!cam,onchange:e=>{const f=[...e.target.files];e.target.value='';if(f.length)addOrtFotos(id,f)}}),h('label',{class:'btn'+(cam?' main':''),for:fid},label))};
+  return h('div',{class:'two'},mk('Aufnehmen',true),mk('Aus Galerie',false));
+}
+// Kleines Vorschaubild, führt zu den Fotos des Ortes
+function ortKnopf(o){
+  const f=ortFotos(o)[0],b=h('button',{type:'button',class:'ortmini','aria-label':'Fotos von '+o.name,onclick:()=>go('#/ort/'+o.id)});
+  b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.6"/></svg>';
+  if(f){b.dataset.bild=f.bildId;seen.observe(b)}return b;
+}

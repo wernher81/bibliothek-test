@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION='0.3.2';
+const APP_VERSION='0.4.0';
 const SPRACHEN={ger:'Deutsch',eng:'Englisch',fre:'Französisch',ita:'Italienisch',spa:'Spanisch',dut:'Niederländisch',cze:'Tschechisch',hun:'Ungarisch',lat:'Latein'};
 const $=id=>document.getElementById(id),main=$('main');
 const ARTEN={buch:'Buch',hoerbuch:'Hörbuch',ebook:'E-Book'},ORT={raum:'Raum',regal:'Regal',fach:'Fach',digital:'Digitaler Ort'},FOTO={ruecken:'Buchrücken',hinten:'Rückseite',titelseite:'Titelseite',weiteres:'Weiteres Foto'},STATUS={gelesen:'Gelesen',nicht:'Nicht gelesen',begonnen:'Begonnen',geplant:'Geplant'};
@@ -94,6 +94,7 @@ function viewAdd(){
       h('form',{onsubmit:e=>{e.preventDefault();const i=normalizeIsbn(isbn.value);if(!i){toast('Diese ISBN ist nicht gültig. Prüfe die Ziffern.');return}gotIsbn(i)}},field('ISBN eintippen',isbn),h('button',{},'Buch suchen'))),
     h('section',{},h('h2',{},'Buch ohne ISBN'),h('p',{class:'muted'},'Fotografiere den Umschlag oder die Titelseite. Die App liest den Text, du tippst Titel und Autor an.'),
       photoButtons(noIsbnPhoto),h('button',{onclick:()=>openDraft({})},'Ganz von Hand eingeben')),
+    h('section',{},h('h2',{},'Viele Bücher auf einmal'),h('p',{class:'muted'},'Fotografiere Schrank und Fächer unter „Orte“ und teile die Fotos mit Claude. Die Liste, die du zurückbekommst, fügst du hier ein.'),h('button',{onclick:listeEinfuegen},'Liste einfügen'),nachOffen().length>0&&h('button',{onclick:nachladen},'Buchdaten nachladen ('+nachOffen().length+' ohne ISBN)')),
     h('section',{},h('h2',{},'Hörbücher aus Audible'),h('p',{class:'muted'},'Öffne in Audible „Bibliothek“ › „Hörbücher“ und mache beim Scrollen Bildschirmfotos, die sich etwas überlappen. Wähle sie dann hier aus. Bei vorhandenen Hörbüchern ergänzt die App fehlende Titelbilder und den Lesestatus.'),h('input',{type:'file',id:'audiblefotos',class:'hide',accept:'image/*',multiple:true,onchange:e=>{const f=[...e.target.files];e.target.value='';if(f.length)importAudible(f)}}),h('label',{class:'btn',for:'audiblefotos'},'Bildschirmfotos wählen'),audOffen().length>0&&h('button',{onclick:audNachtragen},'Gekürzte Titel ergänzen ('+audOffen().length+')'))];
 }
 async function startScan(){const r=await scanCamera();if(r?.isbns)await gotIsbns(r.isbns);else if(r?.foto)await isbnPhoto(r.foto)}
@@ -288,7 +289,7 @@ function viewBook(id){
   const t=get('titel',id);if(!t)return [h('h1',{},'Buch nicht gefunden'),h('a',{class:'btn',href:'#/'},'Zur Liste')];
   const ex=copiesOf(id),le=readsOf(id),row=(k,v)=>v?[h('dt',{},k),h('dd',{},v)]:[];
   return [h('div',{class:'head'},thumb(ex.find(e=>e.bildId)?.bildId,t.titel,true),h('div',{},h('h1',{style:'font-size:calc(23px*var(--z));margin-bottom:6px'},t.titel),t.untertitel&&h('p',{},t.untertitel),h('p',{class:'muted'},namen(t.autoren)),t.genre?.length?h('p',{class:'small'},t.genre.join(', ')):null)),
-    ...ex.map(e=>h('section',{},h('h2',{},ARTEN[e.art]+(ex.length>1&&e.jahr?' ('+e.jahr+')':'')),h('dl',{},row('Ort',pathOf(e.ortId)||'ohne Ort'),row('Eigentümer',get('personen',e.eigentuemerId)?.name),row('Verlag',[e.verlag,e.jahr].filter(Boolean).join(', ')),row('Umfang',e.umfang),row('ISBN',e.isbn),row('Zustand',e.zustand)),
+    ...ex.map(e=>h('section',{},h('h2',{},ARTEN[e.art]+(ex.length>1&&e.jahr?' ('+e.jahr+')':'')),h('dl',{},row('Ort',get('orte',e.ortId)&&get('orte',e.ortId).art!=='digital'?h('a',{href:'#/ort/'+e.ortId},pathOf(e.ortId)):pathOf(e.ortId)||'ohne Ort'),row('Eigentümer',get('personen',e.eigentuemerId)?.name),row('Verlag',[e.verlag,e.jahr].filter(Boolean).join(', ')),row('Umfang',e.umfang),row('ISBN',e.isbn),row('Zustand',e.zustand)),
       e.fotos?.length?h('div',{class:'fotos'},e.fotos.map(f=>{const b=h('button',{class:'thumb','aria-label':FOTO[f.art]+' groß anzeigen',onclick:()=>showPhoto(f)});imageUrl(f.bildId).then(u=>u&&b.replaceChildren(h('img',{src:u,alt:''})));return h('div',{},b,h('span',{},FOTO[f.art]))})):null,
       h('div',{class:'two'},h('button',{onclick:()=>{draft={neu:false,titelId:id,exemplarId:e.id,t:{...t,autoren:[...(t.autoren||[])]},e:{...e},bild:null};go('#/form')}},'Bearbeiten'),h('button',{onclick:()=>moveDialog(e)},'Umstellen')))),
     h('section',{},h('h2',{},'Gelesen'),le.length?h('ul',{class:'list',style:'margin:0'},le.map(l=>h('li',{},h('div',{class:'place',style:'border:0'},h('p',{style:'flex:1;margin:10px 0'},(get('personen',l.personId)?.name||'Unbekannt')+': '+STATUS[l.status]+(l.datum?', '+fmt(l.datum):'')+(l.bewertung?', '+l.bewertung+' von 5 Sternen':'')),h('button',{onclick:()=>readDialog(id,l)},'Ändern'))))):h('p',{class:'muted'},'Nichts eingetragen.'),h('button',{onclick:()=>readDialog(id)},'Lesen eintragen')),
@@ -324,7 +325,7 @@ function viewPlaces(){
   const ex=live('exemplare'),n=id=>{const s=withChildren(id);return ex.filter(e=>s.has(e.ortId)).length},ohne=ex.filter(e=>!get('orte',e.ortId)).length;
   const next={raum:'Regal',regal:'Fach'};
   return [h('h1',{},'Orte'),h('section',{},!live('orte').length&&h('p',{},'Lege zuerst einen Raum an, dann Regale und bei Bedarf Fächer. Für E-Books und Hörbücher gibt es digitale Orte.'),
-    placeList().map(({o,depth})=>h('div',{class:'place',style:'padding-left:'+depth*20+'px'},h('a',{href:'#/',onclick:()=>{F.ort=o.id;F.q='';listScroll=0}},h('strong',{style:depth?'font-weight:500':''},o.name),h('span',{class:'small ortlink'},plural(n(o.id),'Buch','Bücher')+' ansehen ›')),next[o.art]&&h('button',{'aria-label':next[o.art]+' in '+o.name+' anlegen',onclick:()=>placeDialog(null,o)},'+ '+next[o.art]),h('button',{'aria-label':o.name+' bearbeiten',onclick:()=>placeDialog(o)},'Ändern'))),
+    placeList().map(({o,depth})=>h('div',{class:'place',style:'padding-left:'+depth*14+'px'},o.art!=='digital'&&ortKnopf(o),h('a',{href:'#/',onclick:()=>{F.ort=o.id;F.q='';listScroll=0}},h('strong',{style:depth?'font-weight:500':''},o.name),h('span',{class:'small ortlink'},plural(n(o.id),'Buch','Bücher')+' ›')),next[o.art]&&h('button',{class:'plus','aria-label':next[o.art]+' in '+o.name+' anlegen',onclick:()=>placeDialog(null,o)},'+ '+next[o.art]),h('button',{'aria-label':o.name+' bearbeiten',onclick:()=>placeDialog(o)},'Ändern'))),
     ohne>0&&h('div',{class:'place'},h('a',{href:'#/',onclick:()=>{F.ort='-';F.q=''}},'Ohne Ort',h('span',{class:'small ortlink'},plural(ohne,'Buch','Bücher')+' ansehen ›')))),
     h('button',{class:'main',onclick:()=>placeDialog(null,null,'raum')},'Raum anlegen'),h('button',{onclick:()=>placeDialog(null,null,'digital')},'Digitalen Ort anlegen')];
 }
@@ -342,8 +343,8 @@ function placeDialog(o,eltern,art){
     ...(o?[['Ort löschen',async()=>{
       if(childrenOf(o.id).length){toast('Lösche oder verschiebe zuerst, was darin angelegt ist.');return false}
       const drin=live('exemplare').filter(e=>e.ortId===o.id),ziel=get('orte',o.elternId);
-      if(drin.length&&!await ask('Ort löschen?',plural(drin.length,'Buch kommt','Bücher kommen')+(ziel?' zu „'+pathOf(ziel.id)+'“.':' zu „Ohne Ort“.'),[['Löschen',true,'danger'],['Abbrechen',null]]))return false;
-      await save([['orte',gone(o)],...drin.map(e=>['exemplare',{...e,ortId:ziel?.id||''}])]);render()},'danger']]:[]),['Abbrechen',()=>{}]]);
+      const nf=o.fotos?.length||0;if((drin.length||nf)&&!await ask('Ort löschen?',[drin.length&&plural(drin.length,'Buch kommt','Bücher kommen')+(ziel?' zu „'+pathOf(ziel.id)+'“.':' zu „Ohne Ort“.'),nf&&plural(nf,'Foto dieses Ortes wird','Fotos dieses Ortes werden')+' entfernt.'].filter(Boolean),[['Löschen',true,'danger'],['Abbrechen',null]]))return false;
+      if(nf)await internalBackup('Vor Löschen');await save([['orte',gone(o)],...drin.map(e=>['exemplare',{...e,ortId:ziel?.id||''}])]);render()},'danger']]:[]),['Abbrechen',()=>{}]]);
 }
 
 /* Personen */
@@ -399,10 +400,10 @@ let last='';
 function render(keep){
   const hash=location.hash||'#/',[,page,id]=hash.split('/'),y=scrollY;
   if(last==='#/'&&hash!=='#/')listScroll=y;
-  const views={'':viewBooks,neu:viewAdd,form:viewForm,buch:()=>viewBook(id),orte:viewPlaces,mehr:viewMore},v=views[page||'']||viewBooks;
+  const views={'':viewBooks,neu:viewAdd,form:viewForm,buch:()=>viewBook(id),orte:viewPlaces,ort:()=>viewOrt(id),mehr:viewMore},v=views[page||'']||viewBooks;
   $('kopf').hidden=page==='form'||page==='buch';
   main.replaceChildren(...v().flat(9).filter(x=>x!=null&&x!==false&&x!==''));
-  document.querySelectorAll('nav a').forEach(a=>{const p=a.getAttribute('href').slice(2);if(p===({form:'neu',buch:''}[page]??(page||'')))a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
+  document.querySelectorAll('nav a').forEach(a=>{const p=a.getAttribute('href').slice(2);if(p===({form:'neu',buch:'',ort:'orte'}[page]??(page||'')))a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
   if(keep===true||last===hash)scrollTo(0,y);else{scrollTo(0,hash==='#/'?listScroll:0);main.focus({preventScroll:true})}
   last=hash;
 }
