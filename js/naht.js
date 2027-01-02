@@ -68,11 +68,14 @@ const nahtZu=(a,b)=>a.bildId+JSON.stringify(a.schnitt||0)+JSON.stringify(b.schni
 const nahtVon=(a,b)=>b.naht?.zu===nahtZu(a,b)?b.naht:null;
 // Fotos, die zusammen ein Fach zeigen: gleicher Tag, in der Reihenfolge von links nach rechts
 const fachGruppe=(o,f)=>o.art==='fach'?(o.fotos||[]).filter(x=>x.datum===f.datum&&!x.gesamt):[f];
-// Ein Foto, das deutlich breiter ist als die anderen, zeigt das ganze Fach. Wird je Foto nur einmal geprüft.
+// Ein Foto, das deutlich breiter ist als die anderen, zeigt das ganze Fach. Wird je Foto nur einmal geprüft (gp:2), eine eigene Wahl bleibt.
+const gesamtOffen=f=>f.gp!==2&&!f.gesamt;
 async function gesamtErkennen(o,g){
   const m=[];for(const f of g){const c=await fotoCanvas(f,400);if(!c)return false;m.push({f,w:c.width/c.height})}
-  const offen=m.filter(x=>x.f.gesamt===undefined).sort((a,b)=>b.w-a.w)[0],rest=m.filter(x=>x!==offen).map(x=>x.w).sort((a,b)=>a-b),mitte=rest[rest.length>>1],an=offen&&offen.w>=2.2&&offen.w>=mitte*1.5?offen.f.bildId:'';
-  const ids=new Set(g.map(f=>f.bildId));await ortFotoSave(o.id,l=>l.map(x=>ids.has(x.bildId)&&x.gesamt===undefined?{...x,gesamt:x.bildId===an}:x));return !!an;
+  m.sort((a,b)=>b.w-a.w);const [x,zwei]=m,rest=m.slice(1).map(y=>y.w),mitte=rest[rest.length>>1];
+  // Sehr breit, oder das einzige Querformat neben mehreren schmalen Ausschnitten
+  const an=gesamtOffen(x.f)&&(x.w>=2.2&&x.w>=mitte*1.5||m.length>2&&x.w>=1.2&&x.w>=mitte*1.8&&x.w>=zwei.w*1.4)?x.f.bildId:'';
+  const ids=new Set(g.map(f=>f.bildId));await ortFotoSave(o.id,l=>l.map(y=>ids.has(y.bildId)&&gesamtOffen(y)?{...y,gesamt:y.bildId===an,gp:2}:y));return !!an;
 }
 const nahtLaeuft=new Map();
 // Bei drei und mehr Fotos zählen nur Nähte, bei denen die Reihenfolge schon geprüft ist (v:2).
@@ -120,7 +123,7 @@ function ortGesamt(o,g){
     h('details',{style:'margin:4px 0 0'},h('summary',{},'Weitere Aktionen'),h('button',{type:'button',onclick:()=>nahtDialog(o,jetzt())},'Nahtstelle anpassen')));
   const jetzt=()=>{const l=(get('orte',o.id)?.fotos||[]),ids=g.map(f=>f.bildId);return l.filter(f=>ids.includes(f.bildId))};
   (async()=>{
-    if(g.some(f=>f.gesamt===undefined)&&await gesamtErkennen(o,g)){if(bild.isConnected){render(true);toast('Gesamtfoto erkannt. Es wird als Bild des Fachs gezeigt.')}return}
+    if(g.some(gesamtOffen)&&await gesamtErkennen(o,g)){if(bild.isConnected){render(true);toast('Gesamtfoto erkannt. Es wird als Bild des Fachs gezeigt.')}return}
     if(nahtFehlt(g)&&!await nahtErgaenzen(o,g))return bild.replaceChildren(h('p',{class:'muted',style:'padding:16px;margin:0'},'Ein Foto ist nicht vorhanden. Es steckt nur in Backups mit Bildern.'));
     const l=jetzt(),u=await gesamtUrl(l);hinweis.hidden=!l.some((f,i)=>i&&f.naht?.gut===false);
     if(u)bild.replaceChildren(h('img',{src:u,alt:'Gesamtes Fach '+pathOf(o.id)+' vom '+fmt(g[0].datum),onclick:()=>vollansicht(o,l[0])}));

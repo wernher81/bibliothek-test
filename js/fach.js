@@ -15,19 +15,26 @@ function fachBild(o){
   (async()=>{
     let l=g,u;
     if(g.length>1){
-      if(g.some(f=>f.gesamt===undefined)&&await gesamtErkennen(o,g)){if(b.isConnected){render(true);toast('Gesamtfoto erkannt. Es wird als Bild des Fachs gezeigt.')}return}
+      if(g.some(gesamtOffen)&&await gesamtErkennen(o,g)){if(b.isConnected){render(true);toast('Gesamtfoto erkannt. Es wird als Bild des Fachs gezeigt.')}return}
       if(nahtFehlt(g)&&!await nahtErgaenzen(o,g)){text.textContent='Ein Foto ist nicht vorhanden. Es steckt nur in Backups mit Bildern.';return}
-      const ids=new Set(g.map(f=>f.bildId));l=(get('orte',o.id)?.fotos||[]).filter(f=>ids.has(f.bildId));u=await gesamtUrl(l);if(l.some((f,i)=>i&&f.naht?.gut===false))b.after(h('p',{class:'fachhinweis'},'Nicht alle Fotos passen aneinander. Am besten ein Foto vom ganzen Fach machen.'));
+      const ids=new Set(g.map(f=>f.bildId));l=(get('orte',o.id)?.fotos||[]).filter(f=>ids.has(f.bildId));u=await gesamtUrl(l);if(l.some((f,i)=>i&&f.naht?.gut===false))b.after(h('div',{class:'fachhinweis'},h('p',{},'Nicht alle Fotos passen aneinander.'),h('button',{type:'button',onclick:()=>gesamtWahl(o,l)},'Gesamtfoto wählen')));
     }else u=await fotoUrlOrt(g[0]);
     if(u)text.replaceWith(h('img',{src:u,alt:'',draggable:'false'}));else text.textContent='Das Foto ist nicht vorhanden. Es steckt nur in Backups mit Bildern.';
   })().catch(e=>{console.error(e);text.textContent='Das Foto konnte nicht gezeigt werden.'});
   return b;
+}
+// Selbst bestimmen, welches Foto das ganze Fach zeigt
+function gesamtWahl(o,l){
+  const d=dialog('Welches Foto zeigt das ganze Fach?',h('div',{class:'bildwahl fotos3'},l.map((f,i)=>{
+    const b=h('button',{type:'button','aria-label':'Foto '+(i+1),onclick:()=>{d.close();gesamtSetzen(o,f,true).catch(e=>toast(e.message))}});fotoUrlOrt(f,320).then(u=>{if(u)b.append(h('img',{src:u,alt:''}))}).catch(()=>{});return b})),
+    [['Keines davon',()=>{}]]);
 }
 function fachMenue(o){
   const g=fachFotos(o),n=(o.fotos||[]).length,teil=fotosZumTeilen(o.id);
   const zu=fn=>()=>{setTimeout(fn)};
   const d=dialog(o.name,[h('p',{class:'muted small'},pathOf(o.id)),fotoWahl(o.id,'Foto aus der Galerie',false,()=>d.close())],[
     ...(n?[['Fotos verwalten ('+n+')',zu(()=>go('#/fotos/'+o.id))]]:[]),
+    ...(g.length>1?[['Gesamtfoto wählen',zu(()=>gesamtWahl(o,g))]]:[]),
     ...(g.length===1?[['Foto zuschneiden oder drehen',zu(()=>ortFotoSchnitt(o,g[0]))]]:g.length>1?[['Nahtstelle anpassen',zu(()=>nahtDialog(o,g))]]:[]),
     ...(teil.length?[[teil.length===1?'Foto teilen':'Alle '+teil.length+' Fotos teilen',zu(()=>teileFotos(teil))]]:[]),
     [META.zeigeStatus?'Lesestatus ausblenden':'Lesestatus anzeigen',async()=>{await setMeta('zeigeStatus',!META.zeigeStatus);render(true)}],

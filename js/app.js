@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION='0.4.5';
+const APP_VERSION='0.4.6';
 const SPRACHEN={ger:'Deutsch',eng:'Englisch',fre:'Französisch',ita:'Italienisch',spa:'Spanisch',dut:'Niederländisch',cze:'Tschechisch',hun:'Ungarisch',lat:'Latein'};
 const $=id=>document.getElementById(id),main=$('main');
 const ARTEN={buch:'Buch',hoerbuch:'Hörbuch',ebook:'E-Book'},ORT={raum:'Raum',regal:'Regal',fach:'Fach',digital:'Digitaler Ort'},FOTO={ruecken:'Buchrücken',hinten:'Rückseite',titelseite:'Titelseite',weiteres:'Weiteres Foto'},STATUS={gelesen:'Gelesen',nicht:'Nicht gelesen',begonnen:'Begonnen',geplant:'Geplant'};

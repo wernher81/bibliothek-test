@@ -69,7 +69,7 @@ async function addOrtFotos(id,files){
     const o=get('orte',id);if(!o)throw Error('Der Ort ist nicht mehr vorhanden.');
     // Steht der Schrank schon auf einem älteren Foto, bleibt die Anordnung der Namen erhalten.
     const alt=ortFotos(o)[0],s=schnitt&&(schnitt.viertel||schnitt.ecken)?{schnitt}:{},zeig=alt?Object.fromEntries(Object.entries(alt.marken||{}).map(([k,p])=>[k,markeZeig(alt,p)])):markenStart(o),marken=Object.fromEntries(Object.entries(zeig).map(([k,p])=>[k,markeOrig(s,p)]));
-    await save([...neu.map(n=>['bilder',n.bild]),['orte',{...o,fotos:[...(o.fotos||[]),...neu.map(n=>({bildId:n.bild.id,datum:n.tag||heute(),marken:{...marken},...s,...(ganz===undefined?{}:{gesamt:ganz})}))]}]]);return true;
+    await save([...neu.map(n=>['bilder',n.bild]),['orte',{...o,fotos:[...(o.fotos||[]),...neu.map(n=>({bildId:n.bild.id,datum:n.tag||heute(),marken:{...marken},...s,...(ganz===undefined?{}:{gesamt:ganz,gp:2})}))]}]]);return true;
   });
   if(!ok)return;render(true);
   const ohne=neu.filter(n=>!n.tag).length;toast(ohne?'Gespeichert. '+(neu.length===1?'Das Foto enthält':ohne+' Fotos enthalten')+' kein Aufnahmedatum, eingetragen ist heute.':plural(neu.length,'Foto','Fotos')+' gespeichert.');
@@ -103,7 +103,7 @@ function ortFoto(o,f){
       h('button',{type:'button',class:'danger',onclick:async()=>{if(!await ask('Foto löschen?','Das Foto von „'+o.name+'“ vom '+fmt(f.datum)+' wird entfernt. Die Bücher bleiben.',[['Löschen',true,'danger'],['Abbrechen',null]]))return;await working('Wird gelöscht …',async()=>{await internalBackup('Vor Löschen');await ortFotoSave(o.id,l=>l.filter(x=>x.bildId!==f.bildId))});render(true)}},'Foto löschen')));
 }
 async function gesamtSetzen(o,f,an){
-  await ortFotoSave(o.id,l=>l.map(x=>x.bildId===f.bildId?{...x,gesamt:an}:an&&x.datum===f.datum?{...x,gesamt:false}:x));render(true);toast(an?'Dieses Foto zeigt jetzt das ganze Fach.':'Das Foto gilt jetzt als Einzelfoto.');
+  await ortFotoSave(o.id,l=>l.map(x=>x.bildId===f.bildId?{...x,gesamt:an,gp:2}:x.datum===f.datum?{...x,gesamt:an?false:x.gesamt,gp:2}:x));render(true);toast(an?'Dieses Foto zeigt jetzt das ganze Fach.':'Das Foto gilt jetzt als Einzelfoto.');
 }
 async function ortFotoSchnitt(o,f){
   const c=await working('Foto wird geladen …',()=>fotoCanvas({bildId:f.bildId},2600));if(!c){if(c===null)toast('Das Foto ist nicht vorhanden.');return}
