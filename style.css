@@ -91,3 +91,4 @@ body.fest{overflow:hidden}.fachseite{position:fixed;inset:env(safe-area-inset-to
 .zugross{display:block;max-width:100%;max-height:44dvh;margin:0 auto 12px;border-radius:8px}.leseliste{max-height:46dvh;overflow:auto;border-top:1px solid var(--line);margin-bottom:12px}
 .fachzahl button{width:auto;margin:-6px 0;min-height:38px;padding:4px 12px;font-size:calc(14px*var(--z))}.fachzahl span{margin-right:auto}
 .fachrahmen.an span{margin-left:24px}
+.verteilen{border-color:var(--acc)}

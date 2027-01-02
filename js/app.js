@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION='0.5.0';
+const APP_VERSION='0.5.1';
 const SPRACHEN={ger:'Deutsch',eng:'Englisch',fre:'Französisch',ita:'Italienisch',spa:'Spanisch',dut:'Niederländisch',cze:'Tschechisch',hun:'Ungarisch',lat:'Latein'};
 const $=id=>document.getElementById(id),main=$('main');
 const ARTEN={buch:'Buch',hoerbuch:'Hörbuch',ebook:'E-Book'},ORT={raum:'Raum',regal:'Regal',fach:'Fach',digital:'Digitaler Ort'},FOTO={ruecken:'Buchrücken',hinten:'Rückseite',titelseite:'Titelseite',weiteres:'Weiteres Foto'},STATUS={gelesen:'Gelesen',nicht:'Nicht gelesen',begonnen:'Begonnen',geplant:'Geplant'};
@@ -400,10 +400,9 @@ function placeDialog(o,eltern,art){
       await save(ops);if(!o&&elternId)await setMeta('orteOffen',{...(META.orteOffen||{}),[elternId]:true});render()},'main'],
     ...(o?.art==='digital'?[['Bild wählen',()=>{setTimeout(()=>ortBildDialog(get('orte',o.id)))}]]:[]),
     ...(o?[['Ort löschen',async()=>{
-      if(childrenOf(o.id).length){toast('Lösche oder verschiebe zuerst, was darin angelegt ist.');return false}
-      const drin=live('exemplare').filter(e=>e.ortId===o.id),ziel=get('orte',o.elternId);
-      const nf=o.fotos?.length||0;if((drin.length||nf)&&!await ask('Ort löschen?',[drin.length&&plural(drin.length,'Buch kommt','Bücher kommen')+(ziel?' zu „'+pathOf(ziel.id)+'“.':' zu „Ohne Ort“.'),nf&&plural(nf,'Foto dieses Ortes wird','Fotos dieses Ortes werden')+' entfernt.'].filter(Boolean),[['Löschen',true,'danger'],['Abbrechen',null]]))return false;
-      if(nf)await internalBackup('Vor Löschen');await save([['orte',gone(o)],...drin.map(e=>['exemplare',{...e,ortId:ziel?.id||''}])]);if(location.hash.startsWith('#/ort'))go('#/orte');else render()},'danger']]:[]),['Abbrechen',()=>{}]]);
+      const alle=withChildren(o.id),unter=[...alle].map(x=>get('orte',x)).filter(x=>x&&x.id!==o.id),drin=live('exemplare').filter(e=>alle.has(e.ortId)),ziel=get('orte',o.elternId);
+      const nf=[o,...unter].reduce((n,x)=>n+(x.fotos?.length||0),0);if((drin.length||nf||unter.length)&&!await ask('„'+o.name+'“ löschen?',[unter.length&&plural(unter.length,'Ort darin wird','Orte darin werden')+' mitgelöscht: '+unter.slice(0,8).map(x=>x.name).join(', ')+(unter.length>8?' …':'')+'.',drin.length&&plural(drin.length,'Buch kommt','Bücher kommen')+(ziel?' zu „'+pathOf(ziel.id)+'“.':' zu „Ohne Ort“.'),nf&&plural(nf,'Foto wird','Fotos werden')+' entfernt.'].filter(Boolean),[['Löschen',true,'danger'],['Abbrechen',null]]))return false;
+      if(nf||unter.length)await internalBackup('Vor Löschen');await save([...[o,...unter].map(x=>['orte',gone(x)]),...drin.map(e=>['exemplare',{...e,ortId:ziel?.id||''}])]);if(location.hash.startsWith('#/ort'))go('#/orte');else render()},'danger']]:[]),['Abbrechen',()=>{}]]);
 }
 
 /* Personen */
