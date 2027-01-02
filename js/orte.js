@@ -131,7 +131,7 @@ function fotoDatum(o,f){
 // Foto in voller Bildschirmhöhe, seitlich wischen. Fotos desselben Tages hängen aneinander, etwa linke und rechte Hälfte eines Fachs.
 function vollansicht(o,f){
   // Fach mit mehreren Fotos: das zusammengesetzte Bild
-  const alle=f.gesamt?[f]:(get('orte',o.id)?.fotos||[]).filter(x=>x.datum===f.datum&&!x.gesamt),ganz=o.art==='fach'&&alle.length>1&&alle.every((x,i)=>!i||nahtVon(alle[i-1],x)),l=ganz?[alle[0]]:alle,roll=h('div',{class:'vollroll',tabindex:0}),d=h('dialog',{class:'voll','aria-label':'Foto von '+o.name},
+  const alle=f.gesamt?[f]:(get('orte',o.id)?.fotos||[]).filter(x=>x.datum===f.datum&&!x.gesamt),ganz=o.art==='fach'&&alle.length>1&&!nahtFehlt(alle),l=ganz?[alle[0]]:alle,roll=h('div',{class:'vollroll',tabindex:0}),d=h('dialog',{class:'voll','aria-label':'Foto von '+o.name},
     h('div',{class:'vollkopf'},h('div',{},h('strong',{},pathOf(o.id)),h('span',{},fmt(f.datum))),h('button',{type:'button',onclick:()=>d.close()},'Schließen')),roll);
   const teile=l.map(x=>{const t=h('div',{class:'vollteil'});return {x,t}});roll.append(...teile.map(x=>x.t));let bereit=false;
   const mass=()=>{const hh=roll.clientHeight;for(const {t} of teile){const i=t.querySelector('img');if(i)i.style.height=hh+'px'}for(const {x,t} of teile)if(t.clientWidth)markenSetzen(t,id=>x.marken?.[id]&&markeZeig(x,x.marken[id]))},ro=new ResizeObserver(mass);
@@ -172,9 +172,9 @@ function viewOrt(id){
   const frueher=h('button',{hidden:true,onclick:()=>fotosZurueck(o)},'Frühere Fotos zurückholen');ortFotosFrei().then(x=>{frueher.hidden=!x.length}).catch(()=>{});
   const geschw=childrenOf(o.elternId).filter(x=>x.art===o.art),i=geschw.findIndex(x=>x.id===id),nach=geschw[i+1];
   return [h('p',{class:'small',style:'margin:0 0 4px'},o.art==='fach'?h('a',{href:'#/ort/'+id},'‹ '+pathOf(id)):h('a',{href:eltern?'#/ort/'+eltern.id:'#/orte'},'‹ '+(eltern?pathOf(eltern.id):'Alle Orte'))),h('h1',{},o.art==='fach'?'Fotos von '+o.name:o.name),
-    o.art!=='fach'&&h('button',{onclick:()=>{F.ort=id;F.q='';listScroll=0;go('#/')}},plural(n,'Buch','Bücher')+' ansehen'),
+    o.art!=='fach'&&h('div',{class:'two'},h('button',{onclick:()=>{F.ort=id;F.q='';listScroll=0;go('#/')}},plural(n,'Buch','Bücher')+'\u00a0›'),h('button',{onclick:()=>placeDialog(o)},'Name ändern')),
     h('div',{style:'height:14px'}),
-    l.length?[ganzes?[ortFoto(o,ganzes),teile.length>0&&h('details',{class:'einzeln'},h('summary',{},'Einzelne Fotos zur Bucherkennung ('+teile.length+')'),teile.map(f=>ortFoto(o,f)))]:o.art==='fach'&&neu.length>1?[ortGesamt(o,neu),h('details',{class:'einzeln'},h('summary',{},'Einzelne Fotos ('+neu.length+')'),h('p',{class:'muted small'},'Zuschneiden, Datum ändern oder löschen. Das Gesamtbild passt sich an.'),neu.map(f=>ortFoto(o,f)))]:neu.map(f=>ortFoto(o,f)),alt.length>0&&h('details',{style:'margin:0 0 14px'},h('summary',{},'Ältere Fotos ('+alt.length+')'),alt.map(f=>ortFoto(o,f)))]:h('section',{},h('p',{class:'muted',style:'margin:0'},o.art==='fach'?'Noch kein Foto. Am besten gerade und aus der Nähe, sodass die Buchrücken lesbar sind. Dazu passt ein Foto vom ganzen Fach.':'Noch kein Foto. Fotografiere alles auf einmal, die Namen der Fächer blendet die App ein.')),
+    l.length?[ganzes?[ortFoto(o,ganzes),teile.length>0&&h('details',{class:'einzeln'},h('summary',{},'Einzelne Fotos zur Bucherkennung ('+teile.length+')'),teile.map(f=>ortFoto(o,f)))]:o.art==='fach'&&neu.length>1?[ortGesamt(o,neu),h('details',{class:'einzeln'},h('summary',{},'Einzelne Fotos ('+neu.length+')'),h('p',{class:'muted small'},'Zuschneiden, Datum ändern oder löschen. Das Gesamtbild passt sich an.'),neu.map(f=>ortFoto(o,f)))]:neu.map(f=>ortFoto(o,f)),alt.length>0&&h('details',{style:'margin:0 0 14px'},h('summary',{},'Ältere Fotos ('+alt.length+')'),alt.map(f=>ortFoto(o,f)))]:h('section',{},h('p',{class:'muted',style:'margin:0'},o.art==='fach'?'Noch kein Foto. Am besten gerade und aus der Nähe, sodass die Buchrücken lesbar sind. Dazu passt ein Foto vom ganzen Fach.':o.art==='digital'?'Noch kein eigenes Bild. Du kannst ein Foto oder ein Bildschirmfoto verwenden.':'Noch kein Foto. Fotografiere alles auf einmal, die Namen der Fächer blendet die App ein.')),
     h('section',{},h('h2',{},'Foto hinzufügen'),ortFotoKnoepfe(id),frueher),
     kinder.length>0&&h('section',{},h('h2',{},o.art==='raum'?'Schränke und Regale':'Fächer'),offen.length>0&&h('p',{class:'muted small'},plural(offen.length,'hat','haben')+' noch kein Foto.'),kinder.map(k=>h('div',{class:'place'},ortKnopf(k),h('a',{href:'#/ort/'+k.id},h('strong',{style:'font-weight:500'},k.name),h('span',{class:'small muted'},k.fotos?.length?'Foto vom '+fmt(hauptFoto(k).datum):'Noch kein Foto'))))),
     nach&&o.art!=='fach'&&h('a',{class:'btn',href:'#/ort/'+nach.id},'Weiter zu '+nach.name),
@@ -184,9 +184,38 @@ function ortFotoKnoepfe(id){
   const mk=(label,cam)=>{const fid='datei'+(++fileNo);return h('div',{},h('input',{type:'file',id:fid,class:'hide',accept:'image/*',capture:cam?'environment':null,multiple:!cam,onchange:e=>{const f=[...e.target.files];e.target.value='';if(f.length)addOrtFotos(id,f)}}),h('label',{class:'btn'+(cam?' main':''),for:fid},label))};
   return h('div',{class:'two'},mk('Aufnehmen',true),mk('Aus Galerie',false));
 }
-// Kleines Vorschaubild, führt zu den Fotos des Ortes
-function ortKnopf(o){
-  const f=hauptFoto(o),b=h('button',{type:'button',class:'ortmini','aria-label':'Fotos von '+o.name,onclick:()=>go('#/ort/'+o.id)});
-  b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.6"/></svg>';
+// Bild eines Ortes: eigenes Foto, sonst ein Vorschlag aus den Fotos darunter, den Titelbildern oder einem Zeichen
+const ORTZEICHEN={
+  foto:'<path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.6"/>',
+  hoerbuch:'<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4.5" height="6.5" rx="1.6"/><rect x="16.5" y="14" width="4.5" height="6.5" rx="1.6"/>',
+  ebook:'<rect x="5" y="2.5" width="14" height="19" rx="2"/><path d="M8.5 7h7M8.5 10.5h7M8.5 14h4"/>',
+  wolke:'<path d="M7 19a4.5 4.5 0 0 1-.6-9A6 6 0 0 1 18 9.6 4.7 4.7 0 0 1 17.3 19z"/>'};
+const ortTitelbilder=o=>{const s=withChildren(o.id);return [...new Set(live('exemplare').filter(e=>s.has(e.ortId)&&e.bildId).map(e=>e.bildId))].slice(0,4)};
+function ortZeichen(o){
+  if(o.art!=='digital')return 'foto';
+  const z={hoerbuch:0,ebook:0},s=withChildren(o.id);for(const e of live('exemplare'))if(s.has(e.ortId)&&e.art in z)z[e.art]++;
+  if(z.hoerbuch||z.ebook)return z.hoerbuch>=z.ebook?'hoerbuch':'ebook';
+  return /audi|hör|hoer|spotify|podcast/i.test(o.name)?'hoerbuch':/tolino|kindle|kobo|book|reader|onleihe|pocket/i.test(o.name)?'ebook':'wolke';
+}
+const fotoDarunter=o=>{for(const k of childrenOf(o.id)){const f=hauptFoto(k)||fotoDarunter(k);if(f)return f}return null};
+// Vorschlag der App, solange nichts gewählt ist
+function ortBildArt(o){
+  if(o.bildwahl&&(o.bildwahl!=='titel'||ortTitelbilder(o).length)&&(o.bildwahl!=='eigen'||hauptFoto(o)))return o.bildwahl;
+  return hauptFoto(o)?'eigen':fotoDarunter(o)?'darunter':ortTitelbilder(o).length?'titel':ortZeichen(o);
+}
+function ortBild(b,o,art=ortBildArt(o)){
+  const f=art==='eigen'?hauptFoto(o):art==='darunter'?fotoDarunter(o):null;
+  if(art==='titel'){const l=ortTitelbilder(o);b.classList.add('mosaik','n'+l.length);b.append(...l.map(id=>{const c=h('span',{'data-bild':id});seen.observe(c);return c}));return b}
+  b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+(ORTZEICHEN[art]||ORTZEICHEN.foto)+'</svg>';
   if(f){b.bildUrl=()=>fotoUrlOrt(f,320);seen.observe(b)}return b;
+}
+function ortBildDialog(o){
+  const jetzt=ortBildArt(o),arten=[...(hauptFoto(o)?[['eigen','Eigenes Foto']]:[]),...(ortTitelbilder(o).length?[['titel','Titelbilder']]:[]),['hoerbuch','Kopfhörer'],['ebook','E-Reader'],['wolke','Wolke']];
+  const d=dialog('Bild für '+o.name,[h('div',{class:'bildwahl'},arten.map(([a,t])=>h('button',{type:'button','aria-pressed':String(a===jetzt),onclick:async()=>{try{await save([['orte',{...get('orte',o.id),bildwahl:a}]]);d.close();render(true)}catch(x){toast(x.message)}}},ortBild(h('span',{class:'ortmini'}),o,a),h('span',{},t))))],
+    [[hauptFoto(o)?'Eigenes Foto ändern':'Eigenes Foto verwenden',async()=>{await save([['orte',{...get('orte',o.id),bildwahl:'eigen'}]]);setTimeout(()=>go('#/ort/'+o.id))}],['Schließen',()=>{}]]);
+}
+// Kleines Vorschaubild, führt zu den Fotos des Ortes, bei digitalen Orten zur Bildauswahl
+function ortKnopf(o){
+  const digital=o.art==='digital';
+  return ortBild(h('button',{type:'button',class:'ortmini','aria-label':(digital?'Bild für ':'Fotos von ')+o.name,onclick:()=>digital?ortBildDialog(o):go('#/ort/'+o.id)}),o);
 }

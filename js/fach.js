@@ -11,13 +11,13 @@ function fotoWahl(id,label,cam,fertig,cls='btn'){
 function fachBild(o){
   const g=fachFotos(o);
   if(!g.length)return h('div',{class:'fachfoto leer'},h('p',{},'Noch kein Foto vom Fach'),h('div',{class:'two'},h('div',{},fotoWahl(o.id,'Aufnehmen',true,null,'btn main')),h('div',{},fotoWahl(o.id,'Aus Galerie',false))));
-  const text=h('p',{class:'muted small',style:'padding:20px;margin:0'},g.length>1?'Die Fotos werden zusammengesetzt …':''),b=h('button',{type:'button',class:'fachfoto','aria-label':'Foto von '+o.name+' vom '+fmt(g[0].datum)+' vergrößern',onclick:()=>{const l=fachFotos(get('orte',o.id));if(l.length)vollansicht(get('orte',o.id),l[0])}},text,h('span',{class:'gross'},zeichen('gross')),h('span',{class:'tag'},fmt(g[0].datum)));
+  const text=h('p',{class:'muted small',style:'padding:20px;margin:0'},g.length>1?'Die Fotos werden zusammengesetzt …'+(g.length>2?' Bei '+g.length+' Fotos kann das beim ersten Mal eine Minute dauern.':''):''),b=h('button',{type:'button',class:'fachfoto','aria-label':'Foto von '+o.name+' vom '+fmt(g[0].datum)+' vergrößern',onclick:()=>{const l=fachFotos(get('orte',o.id));if(l.length)vollansicht(get('orte',o.id),l[0])}},text,h('span',{class:'gross'},zeichen('gross')),h('span',{class:'tag'},fmt(g[0].datum)));
   (async()=>{
     let l=g,u;
     if(g.length>1){
       if(g.some(f=>f.gesamt===undefined)&&await gesamtErkennen(o,g)){if(b.isConnected){render(true);toast('Gesamtfoto erkannt. Es wird als Bild des Fachs gezeigt.')}return}
-      if(g.some((f,i)=>i&&!nahtVon(g[i-1],f))&&!await nahtErgaenzen(o,g)){text.textContent='Ein Foto ist nicht vorhanden. Es steckt nur in Backups mit Bildern.';return}
-      const ids=new Set(g.map(f=>f.bildId));l=(get('orte',o.id)?.fotos||[]).filter(f=>ids.has(f.bildId));u=await gesamtUrl(l);
+      if(nahtFehlt(g)&&!await nahtErgaenzen(o,g)){text.textContent='Ein Foto ist nicht vorhanden. Es steckt nur in Backups mit Bildern.';return}
+      const ids=new Set(g.map(f=>f.bildId));l=(get('orte',o.id)?.fotos||[]).filter(f=>ids.has(f.bildId));u=await gesamtUrl(l);if(l.some((f,i)=>i&&f.naht?.gut===false))b.after(h('p',{class:'fachhinweis'},'Nicht alle Fotos passen aneinander. Am besten ein Foto vom ganzen Fach machen.'));
     }else u=await fotoUrlOrt(g[0]);
     if(u)text.replaceWith(h('img',{src:u,alt:'',draggable:'false'}));else text.textContent='Das Foto ist nicht vorhanden. Es steckt nur in Backups mit Bildern.';
   })().catch(e=>{console.error(e);text.textContent='Das Foto konnte nicht gezeigt werden.'});
@@ -30,13 +30,14 @@ function fachMenue(o){
     ...(n?[['Fotos verwalten ('+n+')',zu(()=>go('#/fotos/'+o.id))]]:[]),
     ...(g.length===1?[['Foto zuschneiden oder drehen',zu(()=>ortFotoSchnitt(o,g[0]))]]:g.length>1?[['Nahtstelle anpassen',zu(()=>nahtDialog(o,g))]]:[]),
     ...(teil.length?[[teil.length===1?'Foto teilen':'Alle '+teil.length+' Fotos teilen',zu(()=>teileFotos(teil))]]:[]),
+    [META.zeigeStatus?'Lesestatus ausblenden':'Lesestatus anzeigen',async()=>{await setMeta('zeigeStatus',!META.zeigeStatus);render(true)}],
     ['Buch hier erfassen',zu(async()=>{await setMeta('standort',o.id);go('#/neu')})],['Name ändern oder löschen',zu(()=>placeDialog(o))],['Schließen',()=>{}]]);
 }
 function viewFach(o){
   const l=fachFolge(o.id),eltern=get('orte',o.elternId),geschw=childrenOf(o.elternId).filter(x=>x.art==='fach');
   const liste=h('ul',{class:'list fachliste'},l.map(e=>{
     const t=get('titel',e.titelId)||{titel:'?'},st=[...new Set(readsOf(t.id).filter(x=>x.status==='gelesen').map(x=>get('personen',x.personId)?.name).filter(Boolean))];
-    const li=h('li',{'data-id':e.id},h('a',{class:'item',draggable:'false',href:'#/buch/'+t.id},thumb(e.bildId,t.titel),h('div',{},h('h3',{},t.titel),h('p',{class:'muted'},[e.art!=='buch'&&ARTEN[e.art],namen(t.autoren)].filter(Boolean).join(' · ')),st.length?h('p',{class:'muted'},'Gelesen: '+st.join(', ')):null)));
+    const li=h('li',{'data-id':e.id},h('a',{class:'item',draggable:'false',href:'#/buch/'+t.id},thumb(e.bildId,t.titel),h('div',{},h('h3',{},t.titel),h('p',{class:'muted'},[e.art!=='buch'&&ARTEN[e.art],namen(t.autoren)].filter(Boolean).join(' · ')),META.zeigeStatus&&st.length?h('p',{class:'muted'},'Gelesen: '+st.join(', ')):null)));
     return l.length>1?ziehbar(li,t.titel,()=>buchPlatz(e.id,li.previousElementSibling?.dataset.id,li.nextElementSibling?.dataset.id).catch(x=>toast(x.message))):li}));
   liste.onscroll=()=>fachStand.set(o.id,liste.scrollTop);
   const chips=h('div',{class:'fachchips',role:'navigation','aria-label':'Fächer'},geschw.map(x=>{const kurz=x.name.match(/^Fach\s+(\S{1,4})$/i)?.[1]||x.name;return h('a',{href:'#/ort/'+x.id,'aria-label':x.name,'aria-current':x.id===o.id?'true':null,onclick:e=>{e.preventDefault();if(x.id!==o.id)location.replace('#/ort/'+x.id)}},kurz)}));

@@ -47,12 +47,19 @@ function nahtKante(Ca,t,Cb){
 function nahtZeichnen(l,H,breit=6000){
   // Lage jedes Fotos im Maß des ersten: Größe g, linker Rand x, oberer Rand y; von/bis = sichtbarer Bereich
   const t=[];l.forEach(({c,naht},i)=>{const w=c.width/c.height;if(!i){t.push({c,g:1,x:0,y:0,w,von:0,bis:w});return}
-    const v=t[i-1],n=naht||{l:1,r:0,s:1,y:0},g=v.g*n.s,schnitt=v.x+n.l*v.w*v.g;v.bis=schnitt;t.push({c,g,w,x:schnitt-n.r*w*g,y:v.y+v.g/2+n.y*v.g-g/2,von:schnitt,bis:schnitt+(1-n.r)*w*g})});
-  const oben=Math.max(...t.map(a=>a.y)),unten=Math.min(...t.map(a=>a.y+a.g)),hoch=Math.max(.2,unten-oben),ende=t.at(-1).bis,k=Math.min(H/hoch,breit/ende),o=document.createElement('canvas');o.width=Math.max(1,Math.round(ende*k));o.height=Math.max(1,Math.round(hoch*k));const x=o.getContext('2d');x.imageSmoothingQuality='high';
-  for(const a of t){if(a.bis-a.von<1e-4)continue;x.save();x.beginPath();x.rect(Math.round(a.von*k),0,Math.ceil((a.bis-a.von)*k)+1,o.height);x.clip();x.drawImage(a.c,a.x*k,(a.y-oben)*k,a.w*a.g*k,a.g*k);x.restore()}
+    const v=t[i-1],n=naht||{l:1,r:0,s:1,y:0},g=v.g*n.s,schnitt=v.x+n.l*v.w*v.g;v.bis=Math.max(v.von,schnitt);const ab=v.bis+(n.gut===false?.03:0);t.push({c,g,w,x:ab-n.r*w*g,y:v.y+v.g/2+n.y*v.g-g/2,von:ab,bis:ab+(1-n.r)*w*g})});
+  const oben=Math.max(...t.map(a=>a.y)),unten=Math.min(...t.map(a=>a.y+a.g)),hoch=Math.max(.2,unten-oben),ende=t.at(-1).bis,k=Math.min(H/hoch,breit/ende),o=document.createElement('canvas');o.width=Math.max(1,Math.round(ende*k));o.height=Math.max(1,Math.round(hoch*k));const x=o.getContext('2d');x.imageSmoothingQuality='high';x.fillStyle='#10101c';x.fillRect(0,0,o.width,o.height);
+  for(const a of t){if(a.bis-a.von<1e-4)continue;x.save();x.beginPath();x.rect(Math.round(a.von*k),0,Math.ceil((a.bis-a.von)*k)+(a===t.at(-1)||t[t.indexOf(a)+1].von-a.bis<1e-6?1:0),o.height);x.clip();x.drawImage(a.c,a.x*k,(a.y-oben)*k,a.w*a.g*k,a.g*k);x.restore()}
   o.naehte=t.slice(1).map(a=>a.von*k);return o;
 }
 
+// Sicher ist ein Treffer nur, wenn er deutlich ist und die Suche in Gegenrichtung an dieselbe Stelle führt.
+// Fotos desselben Fachs sind ähnlich groß und hoch, starke Abweichungen zählen deshalb gegen den Treffer.
+async function nahtSicher(a,b){
+  const probe=async(x,y)=>{const t=await nahtSuchen(x,y);if(!t||t.n<.6)return null;const u=await nahtSuchen(y,x,t.r);if(!u||Math.abs(u.r-t.l)>.05||Math.abs(u.s*t.s-1)>.1||Math.abs(u.y+t.y/t.s)>.04)return null;
+    const wert=Math.min(t.n,u.n)-Math.abs(Math.log(t.s))*.8-Math.abs(t.y)*1.5;return wert>.62?{...t,wert}:null};
+  const t=await probe(a,b);if(t&&t.wert>.75)return t;const u=await probe(b,a);return u&&(!t||u.wert>t.wert)?nahtUm(u):t;
+}
 const nahtOhne={l:1,r:0,s:1,y:0,gut:false};
 // Aus Sicht des anderen Fotos
 const nahtUm=n=>({...n,l:n.r,r:n.l,s:1/n.s,y:-n.y/n.s});
@@ -68,36 +75,53 @@ async function gesamtErkennen(o,g){
   const ids=new Set(g.map(f=>f.bildId));await ortFotoSave(o.id,l=>l.map(x=>ids.has(x.bildId)&&x.gesamt===undefined?{...x,gesamt:x.bildId===an}:x));return !!an;
 }
 const nahtLaeuft=new Map();
-// Fehlende Nähte suchen und speichern. Bei zwei Fotos wird auch die Reihenfolge berichtigt.
+// Bei drei und mehr Fotos zählen nur Nähte, bei denen die Reihenfolge schon geprüft ist (v:2).
+const nahtFehlt=g=>g.some((f,i)=>i&&(!nahtVon(g[i-1],f)||g.length>2&&f.naht.v!==2));
+// Fehlende Nähte suchen und speichern. Die Reihenfolge von links nach rechts ergibt sich aus den Überlappungen, nicht aus der Galerie.
 function nahtErgaenzen(o,g){
   const k=g.map(f=>f.bildId).join();if(nahtLaeuft.has(k))return nahtLaeuft.get(k);
   const p=(async()=>{
-    const neu=new Map();let folge=null,c=[];
-    for(let i=1;i<g.length;i++){if(nahtVon(g[i-1],g[i]))continue;
-      c[i-1]||=await fotoCanvas(g[i-1],1400);c[i]||=await fotoCanvas(g[i],1400);if(!c[i-1]||!c[i])return false;
-      let n=await nahtSuchen(c[i-1],c[i]);
-      if(n&&g.length===2&&n.l*c[0].width/c[0].height<n.r*n.s*c[1].width/c[1].height){n=nahtUm(n);folge=[g[1],g[0]];neu.set(g[0].bildId,{...n,gut:true,zu:nahtZu(g[1],g[0])})}
-      else neu.set(g[i].bildId,{...(n||nahtOhne),gut:!!n,zu:nahtZu(g[i-1],g[i])})}
-    if(neu.size)await nahtSpeichern(o.id,neu,folge);return true})().finally(()=>nahtLaeuft.delete(k));
+    const c=[];for(const f of g){const x=await fotoCanvas(f,1000);if(!x)return false;c.push(x)}
+    const n=g.length,w=c.map(x=>x.width/x.height),m=new Map(),gr=g.map((f,i)=>i),wurzel=i=>gr[i]===i?i:wurzel(gr[i]);
+    const nimm=(a,b,t)=>{m.set(a+'>'+b,t);m.set(b+'>'+a,nahtUm(t));gr[wurzel(a)]=wurzel(b)};
+    const suche=async(a,b)=>{if(m.has(a+'>'+b))return m.get(a+'>'+b);const t=await nahtSicher(c[a],c[b]);if(t)nimm(a,b,{...t,gut:true});else{m.set(a+'>'+b,null);m.set(b+'>'+a,null)}return t};
+    for(let i=1;i<n;i++){const alt=nahtVon(g[i-1],g[i]);if(alt?.gut&&(n===2||alt.v===2))nimm(i-1,i,alt)}
+    // Zuerst Nachbarn vergleichen, dann weitere Paare, bis alle Fotos zusammenhängen
+    for(let d=1;d<n;d++)for(let i=0;i+d<n;i++)if(wurzel(i)!==wurzel(i+d))await suche(i,i+d);
+    // Lage jedes Fotos: linker Rand x, Mitte y, Größe g im Maß des ersten seiner Gruppe
+    const lage=[];for(let i=0;i<n;i++){if(lage[i])continue;lage[i]={x:0,y:0,g:1,t:i};const q=[i];while(q.length){const a=q.shift(),A=lage[a];for(let b=0;b<n;b++){const t=m.get(a+'>'+b);if(!t||lage[b])continue;const G=A.g*t.s;lage[b]={x:A.x+t.l*w[a]*A.g-t.r*w[b]*G,y:A.y+t.y*A.g,g:G,t:i};q.push(b)}}}
+    const mitte=i=>lage[i].x+w[i]*lage[i].g/2,folge=g.map((f,i)=>i).sort((a,b)=>lage[a].t-lage[b].t||mitte(a)-mitte(b)),neu=new Map();let letzte=-1e9;neu.set(g[folge[0]].bildId,null);
+    for(let i=1;i<n;i++){
+      const a=folge[i-1],b=folge[i],A=lage[a],B=lage[b];let t=null;
+      if(A.t===B.t){
+        t=await suche(a,b);
+        const X=t&&A.x+t.l*w[a]*A.g,li=Math.max(A.x,B.x,letzte),re=Math.min(A.x+w[a]*A.g,B.x+w[b]*B.g);
+        // Passt der Treffer nicht zur Gesamtlage, Schnitt in die Mitte der Überlappung legen
+        if((!t||X<=letzte+.03||Math.abs(t.s*A.g/B.g-1)>.2||Math.abs(A.x+t.l*w[a]*A.g-t.r*w[b]*t.s*A.g-B.x)>.25)&&re>li){const x=(li+re)/2;t={l:(x-A.x)/(w[a]*A.g),r:(x-B.x)/(w[b]*B.g),s:B.g/A.g,y:(B.y-A.y)/A.g}}
+        if(t)letzte=A.x+t.l*w[a]*A.g;
+      }else letzte=-1e9;
+      neu.set(g[b].bildId,{...(t||nahtOhne),gut:!!t,zu:nahtZu(g[a],g[b])});
+    }
+    await nahtSpeichern(o.id,neu,folge.map(i=>g[i]));return true})().finally(()=>nahtLaeuft.delete(k));
   nahtLaeuft.set(k,p);return p;
 }
 // neu: Map bildId → Naht. folge: Fotos der Gruppe in neuer Reihenfolge
 function nahtSpeichern(id,neu,folge){
-  return ortFotoSave(id,l=>{const e=f=>{if(!neu.has(f.bildId))return f;const n=neu.get(f.bildId),x={...f};if(n)x.naht={zu:n.zu,l:runde(n.l),r:runde(n.r),s:runde(n.s),y:runde(n.y),gut:n.gut};else delete x.naht;return x};
+  return ortFotoSave(id,l=>{const e=f=>{if(!neu.has(f.bildId))return f;const n=neu.get(f.bildId),x={...f};if(n)x.naht={zu:n.zu,l:runde(n.l),r:runde(n.r),s:runde(n.s),y:runde(n.y),gut:n.gut,v:2};else delete x.naht;return x};
     const ids=folge?.map(f=>f.bildId),rest=ids?[...ids]:null;return l.map(f=>ids?.includes(f.bildId)?l.find(x=>x.bildId===rest[0]&&rest.shift()):f).map(e)});
 }
-async function gesamtCanvas(g,H){const l=[];for(const [i,f] of g.entries()){const c=await fotoCanvas(f,2600);if(!c)return null;l.push({c,naht:i?nahtVon(g[i-1],f):null})}return nahtZeichnen(l,H,5200)}
+async function gesamtCanvas(g,H){const l=[];for(const [i,f] of g.entries()){const c=await fotoCanvas(f,g.length>2?1800:2600);if(!c)return null;l.push({c,naht:i?nahtVon(g[i-1],f):null})}return nahtZeichnen(l,H,5200)}
 const gesamtUrl=g=>merkUrl('g'+g.map(f=>f.bildId+JSON.stringify([f.schnitt,f.naht])).join(),()=>gesamtCanvas(g,1200));
 // Karte mit dem durchgehenden Bild eines Fachs
 function ortGesamt(o,g){
-  const bild=h('div',{class:'ortbild'},h('p',{class:'muted',style:'padding:16px;margin:0'},'Die Fotos werden zusammengesetzt …')),hinweis=h('p',{class:'hinweis small',hidden:true,style:'margin-top:12px;margin-bottom:0'},'Die Fotos überlappen sich nicht erkennbar und stehen deshalb nur nebeneinander. Mach am besten ein Foto vom ganzen Fach, oder setze die Nahtstelle unter „Weitere Aktionen“ selbst.');
+  const bild=h('div',{class:'ortbild'},h('p',{class:'muted',style:'padding:16px;margin:0'},'Die Fotos werden zusammengesetzt …'+(g.length>2?' Bei '+g.length+' Fotos kann das beim ersten Mal eine Minute dauern.':''))),hinweis=h('p',{class:'hinweis small',hidden:true,style:'margin-top:12px;margin-bottom:0'},'Nicht alle Fotos ließen sich sicher aneinanderfügen, diese stehen mit einer Lücke nebeneinander. Mach am besten ein Foto vom ganzen Fach, oder setze die Nahtstelle unter „Weitere Aktionen“ selbst.');
   const sektion=h('section',{class:'ortfoto'},h('div',{class:'ortleiste'},h('strong',{},pathOf(o.id)),h('span',{},fmt(g[0].datum))),h('div',{class:'ortrahmen'},bild),hinweis,
     h('div',{class:'two'},h('button',{type:'button',onclick:()=>vollansicht(o,jetzt()[0])},'Vergrößern'),h('button',{type:'button',onclick:()=>teileFotos([[o,g[0],()=>gesamtCanvas(jetzt(),1700)]])},'Teilen')),
     h('details',{style:'margin:4px 0 0'},h('summary',{},'Weitere Aktionen'),h('button',{type:'button',onclick:()=>nahtDialog(o,jetzt())},'Nahtstelle anpassen')));
   const jetzt=()=>{const l=(get('orte',o.id)?.fotos||[]),ids=g.map(f=>f.bildId);return l.filter(f=>ids.includes(f.bildId))};
   (async()=>{
     if(g.some(f=>f.gesamt===undefined)&&await gesamtErkennen(o,g)){if(bild.isConnected){render(true);toast('Gesamtfoto erkannt. Es wird als Bild des Fachs gezeigt.')}return}
-    if(g.some((f,i)=>i&&!nahtVon(g[i-1],f))&&!await nahtErgaenzen(o,g))return bild.replaceChildren(h('p',{class:'muted',style:'padding:16px;margin:0'},'Ein Foto ist nicht vorhanden. Es steckt nur in Backups mit Bildern.'));
+    if(nahtFehlt(g)&&!await nahtErgaenzen(o,g))return bild.replaceChildren(h('p',{class:'muted',style:'padding:16px;margin:0'},'Ein Foto ist nicht vorhanden. Es steckt nur in Backups mit Bildern.'));
     const l=jetzt(),u=await gesamtUrl(l);hinweis.hidden=!l.some((f,i)=>i&&f.naht?.gut===false);
     if(u)bild.replaceChildren(h('img',{src:u,alt:'Gesamtes Fach '+pathOf(o.id)+' vom '+fmt(g[0].datum),onclick:()=>vollansicht(o,l[0])}));
   })().catch(e=>{console.error(e);bild.replaceChildren(h('p',{class:'muted',style:'padding:16px;margin:0'},'Die Fotos konnten nicht zusammengesetzt werden.'))});
@@ -124,7 +148,7 @@ async function nahtDialog(o,g,nr=1){
   const zeig=()=>{chips.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.k===modus)));groesse.hidden=modus!=='rechts';text.textContent=modus==='schnitt'?'Wische das Bild nach links oder rechts, bis der Schnitt in der Mitte zwischen zwei Büchern liegt.':'Schiebe das rechte Foto, bis Bücher und Regalbrett zusammenpassen.'};
   dialog(g.length>2?'Nahtstelle '+nr+' von '+(g.length-1):'Nahtstelle anpassen',[chips,text,v,groesse],[
     ['Speichern',async()=>{const l=tausch?g.map((f,i)=>i===nr-1?g[nr]:i===nr?g[nr-1]:f):g,m=new Map([[l[nr].bildId,{...t,zu:nahtZu(l[nr-1],l[nr])}]]);if(tausch)m.set(l[nr-1].bildId,null);await nahtSpeichern(o.id,m,tausch?l:null);render(true);if(nr<g.length-1&&!tausch)nahtDialog(get('orte',o.id),fachGruppe(get('orte',o.id),g[0]),nr+1)},'main'],
-    ['Automatisch suchen',async()=>{const n=await working('Nahtstelle wird gesucht …',()=>nahtSuchen(a,b).then(x=>x||false));if(n){t={...n,gut:true};male()}else toast('Es wurde keine passende Stelle gefunden. Schiebe das rechte Foto von Hand.');return false}],
+    ['Automatisch suchen',async()=>{const n=await working('Nahtstelle wird gesucht …',()=>nahtSicher(a,b).then(x=>x||false));if(n){t={...n,gut:true};male()}else toast('Es wurde keine passende Stelle gefunden. Schiebe das rechte Foto von Hand.');return false}],
     ['Fotos tauschen',()=>{[a,b]=[b,a];tausch=!tausch;t=t.gut?{...nahtUm(t),gut:true}:{...nahtOhne};klemme();male();return false}],['Abbrechen',()=>{}]]);
   zeig();male();
 }

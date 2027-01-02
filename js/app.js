@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION='0.4.4';
+const APP_VERSION='0.4.5';
 const SPRACHEN={ger:'Deutsch',eng:'Englisch',fre:'Französisch',ita:'Italienisch',spa:'Spanisch',dut:'Niederländisch',cze:'Tschechisch',hun:'Ungarisch',lat:'Latein'};
 const $=id=>document.getElementById(id),main=$('main');
 const ARTEN={buch:'Buch',hoerbuch:'Hörbuch',ebook:'E-Book'},ORT={raum:'Raum',regal:'Regal',fach:'Fach',digital:'Digitaler Ort'},FOTO={ruecken:'Buchrücken',hinten:'Rückseite',titelseite:'Titelseite',weiteres:'Weiteres Foto'},STATUS={gelesen:'Gelesen',nicht:'Nicht gelesen',begonnen:'Begonnen',geplant:'Geplant'};
@@ -60,9 +60,11 @@ function viewBooks(){
   const hinweis=h('p',{class:'muted small',hidden:true},'Zum Umordnen im Fach lange auf ein Buch drücken und ziehen.'),list=h('ul',{class:'list'}),count=h('p',{class:'muted',role:'status'}),total=live('titel').length;
   const fill=()=>{
     const r=filtered();count.textContent=r.length===total?plural(total,'Titel','Titel'):r.length+' von '+total+' Titeln';
-    let vor=null;
-    list.replaceChildren(...r.flatMap(({t,ex,le,ort,exId})=>{const wo=get('orte',ort)?ort:'',kopf=F.sort==='ort'&&wo!==vor?h('li',{class:'ortkopf'},wo?pathOf(wo):'Ohne Ort'):null;vor=wo;const wer=s=>[...new Set(le.filter(l=>l.status===s).map(l=>get('personen',l.personId)?.name).filter(Boolean))],read=wer('gelesen');
-      const li=h('li',{'data-id':exId},h('a',{class:'item',draggable:'false',href:'#/buch/'+t.id},thumb(ex.find(e=>e.bildId)?.bildId,t.titel),h('div',{},h('h3',{},t.titel),h('p',{class:'muted'},namen(t.autoren)),h('p',{},[...new Set(ex.map(e=>(e.art!=='buch'?ARTEN[e.art]+', ':'')+(pathShort(e.ortId)||'ohne Ort')))].join(' · ')),read.length?h('p',{class:'muted'},'Gelesen: '+[...new Set(read)].join(', ')):null,wer('begonnen').length?h('p',{class:'muted'},'Begonnen: '+wer('begonnen').join(', ')):null)));
+    let vor=null;const status=META.zeigeStatus||!!F.lesen;
+    list.replaceChildren(...r.flatMap(({t,ex,le,ort,exId})=>{const wo=get('orte',ort)?ort:'',kopf=F.sort==='ort'&&wo!==vor?h('li',{class:'ortkopf'},wo?pathOf(wo):'Ohne Ort'):null;vor=wo;const wer=s=>[...new Set(le.filter(l=>l.status===s).map(l=>get('personen',l.personId)?.name).filter(Boolean))],read=wer('gelesen'),
+      // Der Ort steht schon in der Überschrift, darunter nur weitere Exemplare und andere Arten
+      orte=[...new Set(ex.filter(e=>!(F.sort==='ort'&&e.id===exId&&e.art==='buch')).map(e=>(e.art!=='buch'?ARTEN[e.art]+', ':'')+(pathShort(e.ortId)||'ohne Ort')))];
+      const li=h('li',{'data-id':exId},h('a',{class:'item',draggable:'false',href:'#/buch/'+t.id},thumb(ex.find(e=>e.bildId)?.bildId,t.titel),h('div',{},h('h3',{},t.titel),h('p',{class:'muted'},namen(t.autoren)),orte.length?h('p',{},orte.join(' · ')):null,status&&read.length?h('p',{class:'muted'},'Gelesen: '+[...new Set(read)].join(', ')):null,status&&wer('begonnen').length?h('p',{class:'muted'},'Begonnen: '+wer('begonnen').join(', ')):null)));
       if(F.sort==='ort'&&mitPlatz(wo)){const nb=x=>x&&!x.classList.contains('ortkopf')?x.dataset.id:'';ziehbar(li,t.titel,()=>buchPlatz(exId,nb(li.previousElementSibling),nb(li.nextElementSibling)).catch(e=>toast(e.message)),x=>!x.classList.contains('ortkopf'))}
       return [kopf,li].filter(Boolean)}));
     hinweis.hidden=!list.querySelector('.ziehbar');
@@ -80,7 +82,7 @@ function viewBooks(){
     chip,h('details',{open:!!(F.art||F.genre||F.lesen)},sum,h('div',{class:'two'},
       field('Ort',sel('ort',[...placeOptions('Alle Orte'),o('-','Ohne Ort')])),field('Art',sel('art',[o('','Alle'),...Object.entries(ARTEN).map(([k,v])=>o(k,v))])),
       field('Genre',sel('genre',[o('','Alle'),...genres.map(g=>o(g,g))])),field('Gelesen',sel('lesen',[o('','Alle'),o('gelesen','Gelesen'),o('nicht','Nicht gelesen'),o('begonnen','Begonnen'),o('geplant','Geplant'),o('leer','Nichts eingetragen'),o('ungelesen','Alle ungelesenen')]))),
-      field('Sortierung',sel('sort',[o('ort','Wie im Regal'),o('neu','Zuletzt erfasst'),o('titel','Titel'),o('autor','Autor (Nachname)')])),reset),count,
+      field('Sortierung',sel('sort',[o('ort','Wie im Regal'),o('neu','Zuletzt erfasst'),o('titel','Titel'),o('autor','Autor (Nachname)')])),h('label',{class:'check'},h('input',{type:'checkbox',checked:!!META.zeigeStatus,onchange:e=>{setMeta('zeigeStatus',e.target.checked).then(fill)}}),'Lesestatus in der Liste anzeigen'),reset),count,
 hinweis,list);
   mark();fill();return out;
 }
@@ -375,7 +377,7 @@ function viewPlaces(){
   const auf=o=>META.orteOffen?.[o.id]??o.art==='raum',mitKind=live('orte').filter(o=>childrenOf(o.id).length),alleAuf=mitKind.every(auf);
   const klapp=async(l,an)=>{await setMeta('orteOffen',{...(META.orteOffen||{}),...Object.fromEntries(l.map(o=>[o.id,an]))});render(true)};
   const plus=(o,depth)=>h('div',{class:'place',style:'padding-left:'+(depth*12+28)+'px'},h('button',{class:'plus','aria-label':next[o.art]+' in '+o.name+' anlegen',onclick:()=>placeDialog(null,o)},'+ '+next[o.art]+' anlegen'));
-  const zeile=(o,depth)=>{const k=childrenOf(o.id).length,offen=auf(o);return h('div',{class:'place',style:'padding-left:'+depth*12+'px'},k?h('button',{class:'klapp','aria-expanded':String(offen),'aria-label':o.name+(offen?' zuklappen':' aufklappen'),onclick:()=>klapp([o],!offen)},h('span',{},'›')):mitKind.length>0&&h('i',{class:'klapp'}),o.art!=='digital'&&ortKnopf(o),
+  const zeile=(o,depth)=>{const k=childrenOf(o.id).length,offen=auf(o);return h('div',{class:'place',style:'padding-left:'+depth*12+'px'},k?h('button',{class:'klapp','aria-expanded':String(offen),'aria-label':o.name+(offen?' zuklappen':' aufklappen'),onclick:()=>klapp([o],!offen)},h('span',{},'›')):mitKind.length>0&&h('i',{class:'klapp'}),ortKnopf(o),
     h('a',{href:'#/',draggable:'false',onclick:()=>{F.ort=o.id;F.q='';listScroll=0}},h('strong',{style:depth?'font-weight:500':''},o.name),h('span',{class:'small ortlink'},plural(n(o.id),'Buch','Bücher')+(k&&!offen?' in '+plural(k,...(o.art==='raum'?['Schrank','Schränken']:['Fach','Fächern'])):'')+'\u00a0›')),h('button',{'aria-label':o.name+' bearbeiten',onclick:()=>placeDialog(o)},'Ändern'))};
   const liste=(eltern='',depth=0)=>{const ul=h('ul',{class:'ortliste'}),l=childrenOf(eltern),fertig=()=>save([...ul.children].flatMap((li,i)=>{const o=get('orte',li.dataset.id);return o&&o.reihenfolge!==i+1?[['orte',{...o,reihenfolge:i+1}]]:[]})).catch(e=>toast(e.message));
     ul.append(...l.map(o=>{const k=childrenOf(o.id).length,li=h('li',{'data-id':o.id},zeile(o,depth),k>0&&auf(o)&&liste(o.id,depth+1),next[o.art]&&(auf(o)||!k)&&plus(o,depth+1));return l.length>1?ziehbar(li,o.name,fertig):li}));return ul};
@@ -396,11 +398,12 @@ function placeDialog(o,eltern,art){
       const id=o?.id||uid(),ops=[['orte',{...(o||{}),id,name:nm,art,elternId,reihenfolge:o?.reihenfolge??childrenOf(elternId).reduce((m,x)=>Math.max(m,x.reihenfolge??0),0)+1}]];
       const k=Math.min(40,Math.max(0,Math.floor(Number(zahl?.value)||0)));for(let i=1;i<=k;i++)ops.push(['orte',{name:'Fach '+i,art:'fach',elternId:id,reihenfolge:i}]);
       await save(ops);if(!o&&elternId)await setMeta('orteOffen',{...(META.orteOffen||{}),[elternId]:true});render()},'main'],
+    ...(o?.art==='digital'?[['Bild wählen',()=>{setTimeout(()=>ortBildDialog(get('orte',o.id)))}]]:[]),
     ...(o?[['Ort löschen',async()=>{
       if(childrenOf(o.id).length){toast('Lösche oder verschiebe zuerst, was darin angelegt ist.');return false}
       const drin=live('exemplare').filter(e=>e.ortId===o.id),ziel=get('orte',o.elternId);
       const nf=o.fotos?.length||0;if((drin.length||nf)&&!await ask('Ort löschen?',[drin.length&&plural(drin.length,'Buch kommt','Bücher kommen')+(ziel?' zu „'+pathOf(ziel.id)+'“.':' zu „Ohne Ort“.'),nf&&plural(nf,'Foto dieses Ortes wird','Fotos dieses Ortes werden')+' entfernt.'].filter(Boolean),[['Löschen',true,'danger'],['Abbrechen',null]]))return false;
-      if(nf)await internalBackup('Vor Löschen');await save([['orte',gone(o)],...drin.map(e=>['exemplare',{...e,ortId:ziel?.id||''}])]);render()},'danger']]:[]),['Abbrechen',()=>{}]]);
+      if(nf)await internalBackup('Vor Löschen');await save([['orte',gone(o)],...drin.map(e=>['exemplare',{...e,ortId:ziel?.id||''}])]);if(location.hash.startsWith('#/ort'))go('#/orte');else render()},'danger']]:[]),['Abbrechen',()=>{}]]);
 }
 
 /* Personen */

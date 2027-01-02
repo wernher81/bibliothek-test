@@ -56,7 +56,7 @@ function csvDatum(v){let m;if(m=v.match(/^(\d{4})[-/](\d\d?)[-/](\d\d?)/))return
 function csvStatus(v){const s=csvKey(v);for(const [k,t] of Object.entries(STATUS))if(s===csvKey(t))return k;return {ja:'gelesen',yes:'gelesen',x:'gelesen',read:'gelesen',true:'gelesen',nein:'nicht',no:'nicht',false:'nicht',ungelesen:'nicht',unread:'nicht','to read':'geplant','currently reading':'begonnen'}[s]||''}
 // Plant den Import, ohne etwas zu speichern. Liefert Datensätze und eine Übersicht.
 function csvPlan(rows,map,opt){
-  const ops=[],z={neu:0,da:0,andereArt:0,ohneTitel:0,isbnFalsch:0,ortNeu:0,folge:0,umzug:[],orte:[],personen:[],leser:0},val=(r,f)=>map[f]===undefined?'':r[map[f]]||'',key=(t,a)=>fold(t).replace(/\s+/g,' ')+'|'+fold(nameSort(a));
+  const ops=[],z={neu:0,da:0,andereArt:0,ohneTitel:0,isbnFalsch:0,ortNeu:0,folge:0,umzug:[],orte:[],personen:[],leser:0},val=(r,f)=>map[f]===undefined?'':r[map[f]]||'',key=(t,a)=>csvKey(t)+'|'+fold(nameSort(a));
   const isbns=new Map(live('exemplare').filter(e=>e.isbn).map(e=>[e.isbn,e.titelId])),titel=new Map(live('titel').map(t=>[key(t.titel,t.autoren?.[0]),t.id])),neue=new Map();
   const orte=live('orte').map(o=>({...o})),pers=live('personen').map(p=>({...p})),reads=new Set(live('lesungen').map(l=>[l.titelId,l.personId,l.status,l.datum].join('|')));
   const ort=(eltern,art,name)=>{let o=orte.find(x=>(x.elternId||'')===eltern&&fold(x.name)===fold(name));if(!o){o={id:uid(),name,art,elternId:eltern,reihenfolge:orte.filter(x=>(x.elternId||'')===eltern).reduce((m,x)=>Math.max(m,x.reihenfolge??0),0)+1};orte.push(o);ops.push(['orte',o]);z.orte.push(name)}return o.id};
@@ -93,10 +93,12 @@ function csvPlan(rows,map,opt){
     }
   });
   // Platz im Fach: Die Liste gilt von links nach rechts. Kommt nichts Bekanntes vor, schließt sie rechts an.
+  // Wer in ein anderes Fach umzieht, zählt am alten Platz nicht mehr mit
+  const weg=new Set(ops.filter(o=>o[0]==='exemplare'&&get('exemplare',o[1].id)&&get('exemplare',o[1].id).ortId!==o[1].ortId).map(o=>o[1].id));
   const neuEx=new Set(ops.filter(o=>o[0]==='exemplare').map(o=>o[1]));
   for(const [id,l] of reihen){
-    const ids=new Set(l.map(e=>e.id)),rest=fachFolge(id).filter(e=>!ids.has(e.id)),kennt=l.some(e=>get('exemplare',e.id)?.ortId===id);
-    const alle=kennt?[...l,...rest]:[...rest,...l],gleich=fachFolge(id).map(e=>e.id).join()===alle.filter(e=>get('exemplare',e.id)?.ortId===id).map(e=>e.id).join();if(gleich&&!l.some(e=>neuEx.has(e)))continue;
+    const ids=new Set(l.map(e=>e.id)),rest=fachFolge(id).filter(e=>!ids.has(e.id)&&!weg.has(e.id)),kennt=l.some(e=>get('exemplare',e.id)?.ortId===id);
+    const alle=kennt?[...l,...rest]:[...rest,...l],gleich=fachFolge(id).filter(e=>!weg.has(e.id)).map(e=>e.id).join()===alle.filter(e=>get('exemplare',e.id)?.ortId===id).map(e=>e.id).join();if(gleich&&!l.some(e=>neuEx.has(e)))continue;
     for(const [i,e] of alle.entries()){if(e.platz===i+1)continue;
       if(neuEx.has(e))e.platz=i+1;else{ops.push(['exemplare',{...e,platz:i+1}]);if(!gleich)z.folge++}}
   }
