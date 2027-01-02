@@ -27,11 +27,13 @@ const markenText=(id,von)=>{const p=[];for(let o=get('orte',id),i=0;o&&o.id!==vo
 function markenStart(o){const k=childrenOf(o.id);return Object.fromEntries(k.map((c,i)=>{const a=Math.round((i+.5)/k.length*1000)/1000;return [c.id,c.art==='fach'?[.5,a]:[a,.08]]}))}
 const ortFotoSave=(id,fn)=>{const o=get('orte',id);if(!o)throw Error('Der Ort ist nicht mehr vorhanden.');return save([['orte',{...o,fotos:fn([...(o.fotos||[])])}]])};
 async function addOrtFotos(id,files){
-  const neu=[];
+  const neu=[];let schnitt=null;
+  // Ein einzelnes Foto gleich zuschneiden, mehrere erst einmal ganz übernehmen
+  if(files.length===1){const c=await working('Foto wird geladen …',()=>fileToCanvas(files[0],3200));schnitt=c&&await cropDialog(c,3200,true);if(!schnitt)return}
   const ok=await working('Foto wird geladen …',async()=>{
     for(const [i,f] of files.entries()){
       if(files.length>1)busy('Foto '+(i+1)+' von '+files.length+' wird geladen …');
-      const tag=exifDatum(await f.slice(0,262144).arrayBuffer()),bild=await canvasToImage(await fileToCanvas(f,2600),'Foto vom Ort',2600);
+      const tag=exifDatum(await f.slice(0,262144).arrayBuffer()),bild=await canvasToImage(schnitt||await fileToCanvas(f,2600),'Foto vom Ort',2600);
       neu.push({bild,tag});
     }
     const o=get('orte',id);if(!o)throw Error('Der Ort ist nicht mehr vorhanden.');
@@ -44,25 +46,36 @@ async function addOrtFotos(id,files){
 }
 // Foto mit eingeblendetem Ort, Datum und Namen. Im Anordnen-Modus lassen sich die Namen verschieben.
 function ortFoto(o,f){
-  const bild=h('div',{class:'ortbild'}),rahmen=h('div',{class:'ortrahmen'},bild),leiste=h('div',{class:'ortleiste'},h('strong',{},pathOf(o.id)),h('span',{},fmt(f.datum)));let edit=false,marken={...(f.marken||{})};
+  const bild=h('div',{class:'ortbild'}),rahmen=h('div',{class:'ortrahmen'},bild),leiste=h('div',{class:'ortleiste'},h('strong',{},pathOf(o.id)),h('span',{},fmt(f.datum)));const linien=[h('i',{class:'hilfslinie senk',hidden:true}),h('i',{class:'hilfslinie waag',hidden:true})];let edit=false,marken={...(f.marken||{})};
+  const sichtbar=()=>Object.keys(marken).filter(id=>get('orte',id)&&withChildren(o.id).has(id));
+  // Nahe an der Mitte eines anderen Namens einrasten und die gemeinsame Linie zeigen
+  const rasten=(id,p,r)=>p.map((v,k)=>{const groesse=k?r.height:r.width,ziel=sichtbar().filter(x=>x!==id).map(x=>marken[x][k]).sort((a,b)=>Math.abs(a-v)-Math.abs(b-v))[0],an=ziel!==undefined&&Math.abs(ziel-v)*groesse<9;linien[k].hidden=!an;if(an)linien[k].style[k?'top':'left']=ziel*100+'%';return an?ziel:v});
   const male=()=>{bild.querySelectorAll('.marke').forEach(x=>x.remove());
-    for(const [id,[x,y]] of Object.entries(marken)){if(!get('orte',id)||!withChildren(o.id).has(id))continue;
-      const m=h('button',{type:'button',class:'marke',style:`left:${x*100}%;top:${y*100}%`,'aria-label':markenText(id,o.id)+(edit?' verschieben':' öffnen'),onclick:()=>{if(!edit)go('#/ort/'+id)}},markenText(id,o.id));
+    for(const id of sichtbar()){const [x,y]=marken[id],m=h('button',{type:'button',class:'marke',style:`left:${x*100}%;top:${y*100}%`,'aria-label':markenText(id,o.id)+(edit?' verschieben':' öffnen'),onclick:()=>{if(!edit)go('#/ort/'+id)}},markenText(id,o.id));
       m.onpointerdown=e=>{if(!edit)return;e.preventDefault();m.setPointerCapture(e.pointerId);const r=bild.getBoundingClientRect(),gr=v=>Math.round(Math.min(.98,Math.max(.02,v))*1000)/1000,dx=e.clientX-(r.left+marken[id][0]*r.width),dy=e.clientY-(r.top+marken[id][1]*r.height);
-        m.onpointermove=w=>{marken[id]=[gr((w.clientX-dx-r.left)/r.width),gr((w.clientY-dy-r.top)/r.height)];m.style.left=marken[id][0]*100+'%';m.style.top=marken[id][1]*100+'%'};
-        m.onpointerup=m.onpointercancel=()=>{m.onpointermove=null}};
+        m.onpointermove=w=>{marken[id]=rasten(id,[gr((w.clientX-dx-r.left)/r.width),gr((w.clientY-dy-r.top)/r.height)],r);m.style.left=marken[id][0]*100+'%';m.style.top=marken[id][1]*100+'%'};
+        m.onpointerup=m.onpointercancel=()=>{m.onpointermove=null;for(const l of linien)l.hidden=true}};
       bild.append(m)}};
   imageUrl(f.bildId).then(u=>{bild.prepend(u?h('img',{src:u,alt:'Foto von '+pathOf(o.id)+' vom '+fmt(f.datum)}):h('p',{class:'muted',style:'padding:16px;margin:0'},'Das Foto ist nicht vorhanden. Es steckt nur in Backups mit Bildern.'))}).catch(()=>{});
-  male();
-  const wahl=h('div',{class:'chips'}),hilfe=h('div',{hidden:true},h('p',{class:'muted small',style:'margin:10px 0 0'},'Ziehe die Namen an ihren Platz. Tippe unten an, welche zu sehen sind.'),wahl);
+  bild.append(...linien);male();
+  // Alle auf eine Linie: Fächer untereinander, Schränke nebeneinander
+  const ausrichten=()=>{const l=sichtbar();if(l.length<2)return;const w=k=>l.map(i=>marken[i][k]).sort((a,b)=>a-b),breit=k=>w(k).at(-1)-w(k)[0],k=breit(1)*bild.clientHeight>=breit(0)*bild.clientWidth?0:1,m=w(k)[l.length>>1];for(const i of l)marken[i]=marken[i].map((v,j)=>j===k?m:v);male()};
+  const wahl=h('div',{class:'chips'}),hilfe=h('div',{hidden:true},h('p',{class:'muted small',style:'margin:10px 0 0'},'Ziehe die Namen an ihren Platz, sie rasten an einer gemeinsamen Linie ein. Tippe unten an, welche zu sehen sind.'),wahl,h('button',{type:'button',onclick:ausrichten},'Alle auf eine Linie'));
   const zeigWahl=()=>wahl.replaceChildren(...ortDrunter(o.id).map(id=>h('button',{type:'button','aria-pressed':String(!!marken[id]),onclick:()=>{if(marken[id])delete marken[id];else marken[id]=[.5,.5];male();zeigWahl()}},markenText(id,o.id))));
   const ordnen=h('button',{type:'button',onclick:async()=>{
     if(edit){await ortFotoSave(o.id,l=>l.map(x=>x.bildId===f.bildId?{...x,marken}:x));f.marken=marken;toast('Anordnung gespeichert.')}
     edit=!edit;rahmen.classList.toggle('ordnen',edit);if(edit)rahmen.classList.remove('zoom');hilfe.hidden=!edit;ordnen.textContent=edit?'Anordnung speichern':'Namen anordnen';male();zeigWahl()}},'Namen anordnen');
   const zoom=h('button',{type:'button',onclick:()=>{const an=rahmen.classList.toggle('zoom');zoom.textContent=an?'Verkleinern':'Vergrößern'}},'Vergrößern');
   return h('section',{class:'ortfoto'},leiste,rahmen,hilfe,h('div',{class:'two'},zoom,ortDrunter(o.id).length?ordnen:h('button',{type:'button',onclick:()=>teileFotos([[o,f]])},'Teilen')),
-    h('details',{style:'margin:4px 0 0'},h('summary',{},'Weitere Aktionen'),ortDrunter(o.id).length>0&&h('button',{type:'button',onclick:()=>teileFotos([[o,f]])},'Foto teilen'),h('button',{type:'button',onclick:()=>fotoDatum(o,f)},'Datum ändern'),
+    h('details',{style:'margin:4px 0 0'},h('summary',{},'Weitere Aktionen'),ortDrunter(o.id).length>0&&h('button',{type:'button',onclick:()=>teileFotos([[o,f]])},'Foto teilen'),h('button',{type:'button',onclick:()=>ortFotoSchnitt(o,f)},'Zuschneiden oder drehen'),h('button',{type:'button',onclick:()=>fotoDatum(o,f)},'Datum ändern'),
       h('button',{type:'button',class:'danger',onclick:async()=>{if(!await ask('Foto löschen?','Das Foto von „'+o.name+'“ vom '+fmt(f.datum)+' wird entfernt. Die Bücher bleiben.',[['Löschen',true,'danger'],['Abbrechen',null]]))return;await working('Wird gelöscht …',async()=>{await internalBackup('Vor Löschen');await ortFotoSave(o.id,l=>l.filter(x=>x.bildId!==f.bildId))});render(true)}},'Foto löschen')));
+}
+async function ortFotoSchnitt(o,f){
+  const c=await working('Foto wird geladen …',async()=>{const b=await loadImage(f.bildId);if(!b?.daten)throw Error('Das Foto ist nicht vorhanden.');return fileToCanvas(new Blob([b.daten],{type:b.typ}),2600)}),cut=c&&await cropDialog(c,2600,true);
+  if(!cut||cut===c)return;const gr=v=>Math.round(Math.min(.98,Math.max(.02,v))*1000)/1000;
+  if(await working('Foto wird gespeichert …',async()=>{const bild=await canvasToImage(cut,'Foto vom Ort',2600),jetzt=get('orte',o.id);if(!jetzt)throw Error('Der Ort ist nicht mehr vorhanden.');
+    // Die eingeblendeten Namen wandern mit
+    await save([['bilder',bild],['orte',{...jetzt,fotos:(jetzt.fotos||[]).map(x=>x.bildId===f.bildId?{...x,bildId:bild.id,marken:Object.fromEntries(Object.entries(x.marken||{}).map(([k,p])=>[k,punktNeu(p,cut.lage).map(gr)]))}:x)}]]);return true})){render(true);toast('Foto zugeschnitten.')}
 }
 function fotoDatum(o,f){
   const i=h('input',{type:'date',value:f.datum,max:heute()});
@@ -98,7 +111,7 @@ function viewOrt(id){
   const s=withChildren(id),n=live('exemplare').filter(e=>s.has(e.ortId)).length,l=ortFotos(o),neu=l.filter(f=>f.datum===l[0].datum),kinder=childrenOf(id),teil=fotosZumTeilen(id),eltern=get('orte',o.elternId),offen=kinder.filter(k=>!k.fotos?.length);
   const geschw=childrenOf(o.elternId).filter(x=>x.art===o.art),i=geschw.findIndex(x=>x.id===id),nach=geschw[i+1];
   return [h('p',{class:'small',style:'margin:0 0 4px'},h('a',{href:eltern?'#/ort/'+eltern.id:'#/orte'},'‹ '+(eltern?pathOf(eltern.id):'Alle Orte'))),h('h1',{},o.name),
-    h('button',{onclick:()=>{F.ort=id;F.q='';listScroll=0;go('#/')}},plural(n,'Buch','Bücher')+' ansehen'),
+    h('button',{onclick:()=>{F.ort=id;F.q='';listScroll=0;go('#/')}},plural(n,'Buch','Bücher')+' ansehen'),fachFolge(id).length>1&&h('button',{onclick:()=>buecherOrdnen(id)},'Reihenfolge der Bücher ändern'),
     h('div',{style:'height:14px'}),
     l.length?[neu.map(f=>ortFoto(o,f)),l.length>neu.length&&h('details',{style:'margin:0 0 14px'},h('summary',{},'Ältere Fotos ('+(l.length-neu.length)+')'),l.slice(neu.length).map(f=>ortFoto(o,f)))]:h('section',{},h('p',{class:'muted',style:'margin:0'},o.art==='fach'?'Noch kein Foto. Am besten gerade und aus der Nähe, sodass die Buchrücken lesbar sind. Bei breiten Fächern zwei Fotos machen.':'Noch kein Foto. Fotografiere alles auf einmal, die Namen der Fächer blendet die App ein.')),
     h('section',{},h('h2',{},'Foto hinzufügen'),ortFotoKnoepfe(id)),

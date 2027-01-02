@@ -58,4 +58,22 @@ function pathShort(id){
 }
 function withChildren(id,set=new Set()){if(set.has(id))return set;set.add(id);for(const c of childrenOf(id))withChildren(c.id,set);return set}
 function placeList(parent='',depth=0){return childrenOf(parent).flatMap(o=>[{o,depth},...placeList(o.id,depth+1)])}
+// Reihenfolge im Fach: platz zählt von links nach rechts, in liegenden Stapeln von oben nach unten.
+// Ältere Einträge ohne platz folgen in der Reihenfolge des Erfassens. Listenimporte haben rückwärts laufende Zeiten, daher wird je Import gedreht.
+function folge(l){
+  const mit=l.filter(e=>e.platz>0).sort((a,b)=>a.platz-b.platz),ohne=l.filter(e=>!(e.platz>0)).map(e=>({e,t:Date.parse(e.erfasst)||0})).sort((a,b)=>a.t-b.t),out=[];let teil=[];
+  for(const x of ohne){if(teil.length&&x.t-teil.at(-1).t>50){out.push(...teil.reverse());teil=[]}teil.push(x)}
+  return [...mit,...[...out,...teil.reverse()].map(x=>x.e)];
+}
+const fachFolge=id=>folge(live('exemplare').filter(e=>e.ortId===id));
+// Nummeriert ein Fach neu und liefert nur die geänderten Exemplare
+const folgeOps=l=>l.flatMap((e,i)=>e.platz===i+1?[]:[['exemplare',{...e,platz:i+1}]]);
+const mitPlatz=id=>!!get('orte',id)&&get('orte',id).art!=='digital';
+// Rang jedes Exemplars über alle Orte: Räume, Schränke und Fächer von oben nach unten, zuletzt alles ohne Ort
+function ortRang(){
+  const by=new Map(),r=new Map();for(const e of live('exemplare')){const k=get('orte',e.ortId)?e.ortId:'';by.has(k)?by.get(k).push(e):by.set(k,[e])}
+  const name=e=>get('titel',e.titelId)?.titel||'';let n=0;
+  for(const id of [...placeList().map(x=>x.o.id),'']){const l=by.get(id);if(l)for(const e of id&&mitPlatz(id)?folge(l):l.sort((a,b)=>name(a).localeCompare(name(b),'de',{numeric:true})))r.set(e.id,n++)}
+  return r;
+}
 const fold=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/ß/g,'ss').toLowerCase();

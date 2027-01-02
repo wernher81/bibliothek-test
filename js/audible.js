@@ -4,7 +4,7 @@
 const AUD={x:.258,b:.49,y:.174,h:.73,leiste:.812,cover:[.037,.1915],quelle:'Audible-Bildschirmfoto'};
 const audKurz=s=>/(…|\.{2,})\s*$/.test(s||''),audKey=s=>fold(s).replace(/l/g,'i').replace(/[^a-z0-9]/g,''); // l und I sehen in der Texterkennung gleich aus
 // Auslassungspunkte vereinheitlichen, „A und B“ in zwei Autoren trennen
-const audTitel=s=>s.replace(/^[„"',.…\s]*[.…]+\s*(?=\S)/,'… ').replace(/\s*(…|\.{2,})\s*$/,'…').replace(/\s+/g,' ').trim(),audAutoren=s=>s.split(/\s*,\s*|\s+und\s+/).map(x=>x.replace(/\s*(…|\.{2,})\s*$/,'…').trim()).filter(Boolean);
+const audTitel=s=>s.replace(/^[„"',.…\s]*[.…]+\s*(?=\S)/,'… ').replace(/\s*(…|\.{2,})\s*$/,'…').replace(/\s+/g,' ').trim(),audAutoren=s=>s.replace(/(\s*,|\s+und)\s*(…|\.{2,})\s*$/,'').split(/\s*,\s*|\s+und\s+/).map(x=>x.replace(/\s*(…|\.{2,})\s*$/,'…').trim()).filter(Boolean);
 function audText(c){
   const W=900,k=document.createElement('canvas');k.width=W;k.height=Math.round(W*c.height*AUD.h/(c.width*AUD.b));
   const x=k.getContext('2d',{willReadFrequently:true});x.imageSmoothingQuality='high';x.drawImage(c,c.width*AUD.x,c.height*AUD.y,c.width*AUD.b,c.height*AUD.h,0,0,W,k.height);
@@ -89,13 +89,19 @@ async function audErgaenzen(liste,leser,cover){
   return {ops,z};
 }
 // Schon gespeicherte, gekürzte Hörbücher nachträglich vervollständigen
-const audOffen=()=>live('titel').filter(t=>(audKurz(t.titel)||(t.autoren||[]).some(audKurz))&&copiesOf(t.id).some(e=>e.art==='hoerbuch'));
+const audOffen=()=>live('titel').filter(t=>!t.kurzOk&&(audKurz(t.titel)||(t.autoren||[]).some(audKurz))&&copiesOf(t.id).some(e=>e.art==='hoerbuch'));
 async function audNachtragen(){
-  const offen=audOffen(),treffer=[];
-  const ok=await working('Nationalbibliothek wird gefragt …',async()=>{for(const [i,t] of offen.entries()){busy('Titel '+(i+1)+' von '+offen.length+' wird gesucht …');const e={titel:t.titel,autoren:audAutoren((t.autoren||[]).map(nameVor).join(', '))};if(await audVoll(e))treffer.push({t,e,an:true})}return true});if(!ok)return;
-  if(!treffer.length){await ask('Nichts gefunden','Die Nationalbibliothek kennt zu diesen Titeln keine längere Fassung. Du kannst sie beim Buch unter „Bearbeiten“ ausschreiben.',[['Verstanden',1,'main']]);return}
-  dialog('Angaben ergänzen',[h('p',{},'Gefunden für '+treffer.length+' von '+offen.length+'. Nimm den Haken weg, wo es nicht passt.'),h('div',{class:'audliste'},treffer.map(x=>h('label',{class:'place'},h('input',{type:'checkbox',checked:true,onchange:e=>{x.an=e.target.checked}}),h('div',{style:'flex:1;min-width:0;padding:8px 0'},h('strong',{},x.e.titel),h('p',{class:'muted small',style:'margin:0'},x.e.autoren.join(', ')),h('p',{class:'muted small',style:'margin:0'},'Bisher: '+x.t.titel+(x.t.autoren?.length?', '+namen(x.t.autoren):''))))))],[
-    ['Übernehmen',async()=>{const l=treffer.filter(x=>x.an);if(l.length){await save(l.map(x=>['titel',{...x.t,titel:x.e.titel,autoren:x.e.autoren}]));render();toast(plural(l.length,'Titel','Titel')+' ergänzt.')}},'main'],['Abbrechen',()=>{}]]);
+  const offen=audOffen(),liste=[];
+  const ok=await working('Nationalbibliothek wird gefragt …',async()=>{for(const [i,t] of offen.entries()){busy('Titel '+(i+1)+' von '+offen.length+' wird gesucht …');const alt=(t.autoren||[]).map(nameVor),e={titel:t.titel,autoren:audAutoren(alt.join(', '))};const neu=await audVoll(e)||e.autoren.join('|')!==alt.join('|');
+    liste.push({t,e,an:true,voll:neu&&!audKurz(e.titel)&&!e.autoren.some(audKurz)})}return true});if(!ok)return;
+  const gut=liste.filter(x=>x.voll),rest=liste.filter(x=>!x.voll);let weg=true;
+  dialog('Gekürzte Titel',[gut.length>0&&[h('p',{},h('strong',{},plural(gut.length,'Titel','Titel')+' ergänzt.'),' Nimm den Haken weg, wo es nicht passt.'),h('div',{class:'audliste'},gut.map(x=>h('label',{class:'place'},h('input',{type:'checkbox',checked:true,onchange:e=>{x.an=e.target.checked}}),h('div',{style:'flex:1;min-width:0;padding:8px 0'},h('strong',{},x.e.titel),h('p',{class:'muted small',style:'margin:0'},x.e.autoren.join(', ')),h('p',{class:'muted small',style:'margin:0'},'Bisher: '+x.t.titel+(x.t.autoren?.length?', '+namen(x.t.autoren):''))))))],
+    rest.length>0&&[h('p',{style:'margin-top:14px'},h('strong',{},plural(rest.length,'Titel wurde','Titel wurden')+' nicht vollständig gefunden.'),' Du kannst sie hier ausschreiben.'),h('div',{class:'audliste'},rest.map(x=>h('div',{class:'nach'},field('Titel',h('input',{value:x.e.titel,oninput:e=>{x.e.titel=e.target.value}})),field('Autoren (mit ; trennen)',h('input',{value:x.e.autoren.join('; '),oninput:e=>{x.e.autoren=splitList(e.target.value)}}))))),
+      h('label',{class:'check'},h('input',{type:'checkbox',checked:true,onchange:e=>{weg=e.target.checked}}),'Was gekürzt bleibt, nicht mehr anzeigen')]],[
+    ['Übernehmen',async()=>{const ops=[];let n=0;
+      for(const x of liste){const t=get('titel',x.t.id);if(!t)continue;const titel=x.e.titel.trim()||t.titel,neu=x.an&&(titel!==t.titel||x.e.autoren.join('|')!==(t.autoren||[]).map(nameVor).join('|')),r=neu?{...t,titel,autoren:x.e.autoren}:{...t},kurz=audKurz(r.titel)||(r.autoren||[]).some(audKurz);
+        if(neu)n++;if(kurz&&weg&&!x.voll)r.kurzOk=true;if(neu||r.kurzOk)ops.push(['titel',r])}
+      if(ops.length)await save(ops);render(true);toast(n?plural(n,'Titel','Titel')+' ergänzt.':'Die Titel bleiben, wie sie sind.')},'main'],['Abbrechen',()=>{}]]);
 }
 async function importAudible(files){
   const fotos=[...files],alle=[];let leer=0,nr=0;

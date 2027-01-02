@@ -50,6 +50,13 @@ function findBook(src){
   }
   return top&&{ecken:top.e.map(([x,y])=>[Math.min(1,Math.max(0,x/W)),Math.min(1,Math.max(0,y/H))]),guete:top.m};
 }
+// Wo ein Punkt des alten Bildes nach Drehen und Entzerren liegt (Anteile 0..1)
+function punktNeu([x,y],{viertel,ecken}){
+  for(let i=0;i<viertel;i++)[x,y]=[1-y,x];if(!ecken)return [x,y];
+  const [[x0,y0],[x1,y1],[x2,y2],[x3,y3]]=ecken,dx1=x1-x2,dx2=x3-x2,dx3=x0-x1+x2-x3,dy1=y1-y2,dy2=y3-y2,dy3=y0-y1+y2-y3,D=dx1*dy2-dx2*dy1,g=(dx3*dy2-dx2*dy3)/D,l=(dx1*dy3-dx3*dy1)/D,a=x1-x0+g*x1,b=x3-x0+l*x3,e=y1-y0+g*y1,f=y3-y0+l*y3;
+  // x=(a*u+b*v+x0)/(g*u+l*v+1) nach u und v auflösen
+  const A=a-g*x,B=b-l*x,C=e-g*y,E=f-l*y,P=x-x0,Q=y-y0,N=A*E-B*C;return [(P*E-B*Q)/N,(A*Q-P*C)/N];
+}
 // Viereck in ein gerades Rechteck umrechnen
 function straighten(src,ecken,max){
   const S=src.width,Z=src.height,q=ecken.map(([x,y])=>[x*S,y*Z]),d=(a,b)=>Math.hypot(q[a][0]-q[b][0],q[a][1]-q[b][1]);
