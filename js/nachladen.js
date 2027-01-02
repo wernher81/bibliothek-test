@@ -67,3 +67,21 @@ async function nachladen(){
         for(const t of titel.values())ops.push(['titel',t]);await save(ops);return true});
       if(!gut)return false;render(true);const rest=nachOffen().filter(e=>!e.gesucht).length;toast(plural(n,'Ausgabe','Ausgaben')+' eingetragen, '+plural(b,'Titelbild','Titelbilder')+' geladen.'+(rest?' Noch '+rest+' zu suchen.':''))},'main'],['Abbrechen',()=>{}]]);
 }
+
+// Bücher mit ISBN, aber ohne Titelbild: Bild und leere Felder ohne Rückfrage holen, die Ausgabe steht ja fest.
+const bildOffen=()=>live('exemplare').filter(e=>e.isbn&&!e.bildId&&!e.bildGesucht&&get('titel',e.titelId));
+async function bilderLaden(){
+  const l=bildOffen().slice(0,60);let n=0,da=0,weg=0,fremd=0;
+  const ok=await working('Titelbilder werden geladen …',async()=>{
+    const warte=[...l],ops=[],titel=new Map();
+    const lauf=async()=>{for(let e;(e=warte.shift());){busy('Titelbild '+(++n)+' von '+l.length+' …');const r=await lookupIsbn(e.isbn);if(r.status==='offline'){weg++;continue}
+      const x={...(get('exemplare',e.id)||e),bildGesucht:heute()},t={...(titel.get(e.titelId)||get('titel',e.titelId))};
+      if(r.daten&&otherTitle(t.titel.replace(/\([^)]*\)/g,' ').replace(/,? Band \d+$/,''),r.daten.titel)){fremd++;ops.push(['exemplare',x]);continue}
+      if(r.daten){for(const [o,neu] of [[t,pickT(r.daten)],[x,pickE(r.daten)]])for(const k in neu)if(neu[k]?.length&&!o[k]?.length)o[k]=neu[k];titel.set(t.id,t)}
+      if(r.cover)try{const b=await blobToImage(r.cover,'Open Library');ops.push(['bilder',b]);x.bildId=b.id;da++}catch{}
+      ops.push(['exemplare',x])}};
+    await Promise.all([lauf(),lauf(),lauf()]);if(weg===l.length)throw Error('Keine Verbindung zu den Buchdatenbanken.');
+    await internalBackup('Vor Nachladen');await save([...ops,...[...titel.values()].map(t=>['titel',t])]);return true});
+  if(!ok)return;render(true);
+  await ask('Titelbilder geladen',[plural(da,'Titelbild','Titelbilder')+' für '+plural(l.length-weg,'Buch','Bücher')+' gefunden.'+(da<l.length-weg?' Für die übrigen hat Open Library kein Bild. Dort hilft ein Foto vom Umschlag.':''),...(fremd?['Bei '+plural(fremd,'Buch passt','Büchern passt')+' die ISBN nicht zum Titel. Prüfe sie beim Buch.']:[])],[['Verstanden',1,'main']]);
+}

@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION='0.4.3';
+const APP_VERSION='0.4.4';
 const SPRACHEN={ger:'Deutsch',eng:'Englisch',fre:'Französisch',ita:'Italienisch',spa:'Spanisch',dut:'Niederländisch',cze:'Tschechisch',hun:'Ungarisch',lat:'Latein'};
 const $=id=>document.getElementById(id),main=$('main');
 const ARTEN={buch:'Buch',hoerbuch:'Hörbuch',ebook:'E-Book'},ORT={raum:'Raum',regal:'Regal',fach:'Fach',digital:'Digitaler Ort'},FOTO={ruecken:'Buchrücken',hinten:'Rückseite',titelseite:'Titelseite',weiteres:'Weiteres Foto'},STATUS={gelesen:'Gelesen',nicht:'Nicht gelesen',begonnen:'Begonnen',geplant:'Geplant'};
@@ -102,7 +102,7 @@ function viewAdd(){
       h('form',{onsubmit:e=>{e.preventDefault();const i=normalizeIsbn(isbn.value);if(!i){toast('Diese ISBN ist nicht gültig. Prüfe die Ziffern.');return}gotIsbn(i)}},field('ISBN eintippen',isbn),h('button',{},'Buch suchen'))),
     h('section',{},h('h2',{},'Buch ohne ISBN'),h('p',{class:'muted'},'Fotografiere den Umschlag oder die Titelseite. Die App liest den Text, du tippst Titel und Autor an.'),
       photoButtons(noIsbnPhoto),h('button',{onclick:()=>openDraft({})},'Ganz von Hand eingeben')),
-    h('section',{},h('h2',{},'Viele Bücher auf einmal'),h('p',{class:'muted'},'Fotografiere Schrank und Fächer unter „Orte“ und teile die Fotos mit Claude. Die Liste, die du zurückbekommst, fügst du hier ein.'),h('button',{onclick:listeEinfuegen},'Liste einfügen'),nachOffen().length>0&&h('button',{onclick:nachladen},'Buchdaten nachladen ('+nachOffen().length+' ohne ISBN)')),
+    h('section',{},h('h2',{},'Viele Bücher auf einmal'),h('p',{class:'muted'},'Fotografiere Schrank und Fächer unter „Orte“ und teile die Fotos mit Claude. Die Liste, die du zurückbekommst, fügst du hier ein.'),h('button',{onclick:listeEinfuegen},'Liste einfügen'),nachOffen().length>0&&h('button',{onclick:nachladen},'Buchdaten nachladen ('+nachOffen().length+' ohne ISBN)'),bildOffen().length>0&&h('button',{onclick:bilderLaden},'Titelbilder laden ('+bildOffen().length+')')),
     h('section',{},h('h2',{},'Hörbücher aus Audible'),h('p',{class:'muted'},'Öffne in Audible „Bibliothek“ › „Hörbücher“ und mache beim Scrollen Bildschirmfotos, die sich etwas überlappen. Wähle sie dann hier aus. Bei vorhandenen Hörbüchern ergänzt die App fehlende Titelbilder und den Lesestatus.'),h('input',{type:'file',id:'audiblefotos',class:'hide',accept:'image/*',multiple:true,onchange:e=>{const f=[...e.target.files];e.target.value='';if(f.length)importAudible(f)}}),h('label',{class:'btn',for:'audiblefotos'},'Bildschirmfotos wählen'),audOffen().length>0&&h('button',{onclick:audNachtragen},'Gekürzte Titel ergänzen ('+audOffen().length+')'))];
 }
 async function startScan(){const r=await scanCamera();if(r?.isbns)await gotIsbns(r.isbns);else if(r?.foto)await isbnPhoto(r.foto)}
@@ -345,7 +345,7 @@ function ziehbar(li,name,fertig,darf=()=>true){
       // Getauscht wird, wenn die Kante die Mitte des Nachbarn erreicht
       if(v&&oben<v.top+v.height/2&&hoch())continue;if(n&&oben+li.offsetHeight>n.top+n.height/2&&runter())continue;break}lage()};
   // Am oberen und unteren Rand mitlaufen
-  const roll=()=>{if(!zug)return;const d=y<110?-9:y>innerHeight-130?9:0;if(d&&Math.abs(y-y0)>8){scrollBy(0,d);pruef()}requestAnimationFrame(roll)};
+  const roll=()=>{if(!zug)return;const box=li.closest('.fachliste'),r=box?.getBoundingClientRect(),d=y<(r?r.top+50:110)?-9:y>(r?r.bottom-50:innerHeight-130)?9:0;if(d&&Math.abs(y-y0)>8){(box||window).scrollBy(0,d);pruef()}requestAnimationFrame(roll)};
   const halt=()=>{clearTimeout(warte);warte=0};
   const an=(x,yy)=>{halt();x0=x;y0=y=yy;warte=setTimeout(()=>{warte=0;zug=true;start=li.previousElementSibling;griff=y-li.getBoundingClientRect().top;li.classList.add('zieht');getSelection()?.removeAllRanges();lage();navigator.vibrate?.(12);requestAnimationFrame(roll)},380)};
   // true, solange gezogen wird. Bewegt sich der Finger vorher, ist es Scrollen.
@@ -456,10 +456,10 @@ let last='';
 function render(keep){
   const hash=location.hash||'#/',[,page,id]=hash.split('/'),y=scrollY;
   if(last==='#/'&&hash!=='#/')listScroll=y;
-  const views={'':viewBooks,neu:viewAdd,form:viewForm,buch:()=>viewBook(id),orte:viewPlaces,ort:()=>viewOrt(id),mehr:viewMore},v=views[page||'']||viewBooks;
-  $('kopf').hidden=page==='form'||page==='buch';
+  const views={'':viewBooks,neu:viewAdd,form:viewForm,buch:()=>viewBook(id),orte:viewPlaces,ort:()=>get('orte',id)?.art==='fach'?viewFach(get('orte',id)):viewOrt(id),fotos:()=>viewOrt(id),mehr:viewMore},v=views[page||'']||viewBooks;
+  const fach=page==='ort'&&get('orte',id)?.art==='fach';$('kopf').hidden=page==='form'||page==='buch'||fach;document.body.classList.toggle('fest',fach);if(fach)document.documentElement.style.setProperty('--nav',document.querySelector('nav').offsetHeight+'px');
   main.replaceChildren(...v().flat(9).filter(x=>x!=null&&x!==false&&x!==''));
-  document.querySelectorAll('nav a').forEach(a=>{const p=a.getAttribute('href').slice(2);if(p===({form:'neu',buch:'',ort:'orte'}[page]??(page||'')))a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
+  document.querySelectorAll('nav a').forEach(a=>{const p=a.getAttribute('href').slice(2);if(p===({form:'neu',buch:'',ort:'orte',fotos:'orte'}[page]??(page||'')))a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
   if(keep===true||last===hash)scrollTo(0,y);else{scrollTo(0,hash==='#/'?listScroll:0);main.focus({preventScroll:true})}
   last=hash;
 }

@@ -40,6 +40,10 @@ function exifDatum(buf){
   return '';
 }
 const ortFotos=o=>[...(o?.fotos||[])].sort((a,b)=>String(b.datum).localeCompare(String(a.datum)));
+// Gesamtfoto eines Fachs (gesamt:true): Es ist dann das Bild des Fachs. Einzelfotos dienen nur noch zum Lesen der Buchrücken.
+const gesamtFoto=o=>o?.art==='fach'?ortFotos({fotos:[...(o.fotos||[])].reverse()}).find(f=>f.gesamt)||null:null;
+const einzelFotos=o=>o?.art==='fach'?ortFotos(o).filter(f=>!f.gesamt):ortFotos(o);
+const hauptFoto=o=>gesamtFoto(o)||ortFotos(o)[0];
 // Alles, was unter einem Ort liegt und auf seinem Foto stehen kann
 const ortDrunter=id=>[...withChildren(id)].filter(x=>x!==id&&get('orte',x));
 const markenText=(id,von)=>{const p=[];for(let o=get('orte',id),i=0;o&&o.id!==von&&i<5;o=get('orte',o.elternId),i++)p.unshift(o.name);return p.join(' › ')};
@@ -52,9 +56,10 @@ function markenSetzen(bild,lage){
   for(const m of l){const p=lage(m.dataset.ort);if(!p)continue;m.style.left=W&&b?Math.min(W-b,Math.max(b,p[0]*W))+'px':p[0]*100+'%';m.style.top=H&&h2?Math.min(H-h2,Math.max(h2,p[1]*H))+'px':p[1]*100+'%'}
 }
 async function addOrtFotos(id,files){
-  const neu=[];let schnitt=null;
+  const neu=[];let schnitt=null,ganz;
   // Ein einzelnes Foto gleich zuschneiden, mehrere erst einmal ganz übernehmen
-  if(files.length===1){const c=await working('Foto wird geladen …',()=>fileToCanvas(files[0],2600));schnitt=c&&await cropDialog(c,2600,true);if(!schnitt)return}
+  if(files.length===1){const c=await working('Foto wird geladen …',()=>fileToCanvas(files[0],2600));schnitt=c&&await cropDialog(c,2600,true);if(!schnitt)return;
+    if(get('orte',id)?.art==='fach'){const a=await ask('Was zeigt das Foto?','Ein Foto vom ganzen Fach wird als Bild des Fachs gezeigt. Ausschnitte helfen beim Erkennen der Bücher.',[['Ganzes Fach','ganz','main'],['Nur einen Ausschnitt','teil'],['Abbrechen',null]]);if(!a)return;ganz=a==='ganz'}}
   const ok=await working('Foto wird geladen …',async()=>{
     for(const [i,f] of files.entries()){
       if(files.length>1)busy('Foto '+(i+1)+' von '+files.length+' wird geladen …');
@@ -64,7 +69,7 @@ async function addOrtFotos(id,files){
     const o=get('orte',id);if(!o)throw Error('Der Ort ist nicht mehr vorhanden.');
     // Steht der Schrank schon auf einem älteren Foto, bleibt die Anordnung der Namen erhalten.
     const alt=ortFotos(o)[0],s=schnitt&&(schnitt.viertel||schnitt.ecken)?{schnitt}:{},zeig=alt?Object.fromEntries(Object.entries(alt.marken||{}).map(([k,p])=>[k,markeZeig(alt,p)])):markenStart(o),marken=Object.fromEntries(Object.entries(zeig).map(([k,p])=>[k,markeOrig(s,p)]));
-    await save([...neu.map(n=>['bilder',n.bild]),['orte',{...o,fotos:[...(o.fotos||[]),...neu.map(n=>({bildId:n.bild.id,datum:n.tag||heute(),marken:{...marken},...s}))]}]]);return true;
+    await save([...neu.map(n=>['bilder',n.bild]),['orte',{...o,fotos:[...(o.fotos||[]),...neu.map(n=>({bildId:n.bild.id,datum:n.tag||heute(),marken:{...marken},...s,...(ganz===undefined?{}:{gesamt:ganz})}))]}]]);return true;
   });
   if(!ok)return;render(true);
   const ohne=neu.filter(n=>!n.tag).length;toast(ohne?'Gespeichert. '+(neu.length===1?'Das Foto enthält':ohne+' Fotos enthalten')+' kein Aufnahmedatum, eingetragen ist heute.':plural(neu.length,'Foto','Fotos')+' gespeichert.');
@@ -94,8 +99,11 @@ function ortFoto(o,f){
     edit=!edit;rahmen.classList.toggle('ordnen',edit);hilfe.hidden=!edit;ordnen.textContent=edit?'Anordnung speichern':'Namen anordnen';male();zeigWahl()}},'Namen anordnen');
   const zoom=h('button',{type:'button',onclick:()=>vollansicht(o,f)},'Vergrößern');
   return h('section',{class:'ortfoto'},leiste,rahmen,hilfe,h('div',{class:'two'},zoom,ortDrunter(o.id).length?ordnen:h('button',{type:'button',onclick:()=>teileFotos([[o,f]])},'Teilen')),
-    h('details',{style:'margin:4px 0 0'},h('summary',{},'Weitere Aktionen'),ortDrunter(o.id).length>0&&h('button',{type:'button',onclick:()=>teileFotos([[o,f]])},'Foto teilen'),h('button',{type:'button',onclick:()=>ortFotoSchnitt(o,f)},'Zuschneiden oder drehen'),f.schnitt&&h('button',{type:'button',onclick:()=>schnittSetzen(o,f,OHNE)},'Zuschnitt aufheben'),h('button',{type:'button',onclick:()=>fotoDatum(o,f)},'Datum ändern'),
+    h('details',{style:'margin:4px 0 0'},h('summary',{},'Weitere Aktionen'),ortDrunter(o.id).length>0&&h('button',{type:'button',onclick:()=>teileFotos([[o,f]])},'Foto teilen'),h('button',{type:'button',onclick:()=>ortFotoSchnitt(o,f)},'Zuschneiden oder drehen'),o.art==='fach'&&h('button',{type:'button',onclick:()=>gesamtSetzen(o,f,!f.gesamt)},f.gesamt?'Nur als Einzelfoto verwenden':'Als Gesamtfoto verwenden'),f.schnitt&&h('button',{type:'button',onclick:()=>schnittSetzen(o,f,OHNE)},'Zuschnitt aufheben'),h('button',{type:'button',onclick:()=>fotoDatum(o,f)},'Datum ändern'),
       h('button',{type:'button',class:'danger',onclick:async()=>{if(!await ask('Foto löschen?','Das Foto von „'+o.name+'“ vom '+fmt(f.datum)+' wird entfernt. Die Bücher bleiben.',[['Löschen',true,'danger'],['Abbrechen',null]]))return;await working('Wird gelöscht …',async()=>{await internalBackup('Vor Löschen');await ortFotoSave(o.id,l=>l.filter(x=>x.bildId!==f.bildId))});render(true)}},'Foto löschen')));
+}
+async function gesamtSetzen(o,f,an){
+  await ortFotoSave(o.id,l=>l.map(x=>x.bildId===f.bildId?{...x,gesamt:an}:an&&x.datum===f.datum?{...x,gesamt:false}:x));render(true);toast(an?'Dieses Foto zeigt jetzt das ganze Fach.':'Das Foto gilt jetzt als Einzelfoto.');
 }
 async function ortFotoSchnitt(o,f){
   const c=await working('Foto wird geladen …',()=>fotoCanvas({bildId:f.bildId},2600));if(!c){if(c===null)toast('Das Foto ist nicht vorhanden.');return}
@@ -123,7 +131,7 @@ function fotoDatum(o,f){
 // Foto in voller Bildschirmhöhe, seitlich wischen. Fotos desselben Tages hängen aneinander, etwa linke und rechte Hälfte eines Fachs.
 function vollansicht(o,f){
   // Fach mit mehreren Fotos: das zusammengesetzte Bild
-  const alle=(get('orte',o.id)?.fotos||[]).filter(x=>x.datum===f.datum),ganz=o.art==='fach'&&alle.length>1&&alle.every((x,i)=>!i||nahtVon(alle[i-1],x)),l=ganz?[alle[0]]:alle,roll=h('div',{class:'vollroll',tabindex:0}),d=h('dialog',{class:'voll','aria-label':'Foto von '+o.name},
+  const alle=f.gesamt?[f]:(get('orte',o.id)?.fotos||[]).filter(x=>x.datum===f.datum&&!x.gesamt),ganz=o.art==='fach'&&alle.length>1&&alle.every((x,i)=>!i||nahtVon(alle[i-1],x)),l=ganz?[alle[0]]:alle,roll=h('div',{class:'vollroll',tabindex:0}),d=h('dialog',{class:'voll','aria-label':'Foto von '+o.name},
     h('div',{class:'vollkopf'},h('div',{},h('strong',{},pathOf(o.id)),h('span',{},fmt(f.datum))),h('button',{type:'button',onclick:()=>d.close()},'Schließen')),roll);
   const teile=l.map(x=>{const t=h('div',{class:'vollteil'});return {x,t}});roll.append(...teile.map(x=>x.t));let bereit=false;
   const mass=()=>{const hh=roll.clientHeight;for(const {t} of teile){const i=t.querySelector('img');if(i)i.style.height=hh+'px'}for(const {x,t} of teile)if(t.clientWidth)markenSetzen(t,id=>x.marken?.[id]&&markeZeig(x,x.marken[id]))},ro=new ResizeObserver(mass);
@@ -157,19 +165,19 @@ async function teileFotos(liste){
     for(const f of files){const a=h('a',{href:URL.createObjectURL(f),download:f.name});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);await new Promise(r=>setTimeout(r,250))}return true},'main'],['Schließen',()=>{}]]);
 }
 // Nur der neueste Fototag je Ort: dieser Ort zuerst, dann die Fächer der Reihe nach
-function fotosZumTeilen(id){return [get('orte',id),...placeList(id).map(x=>x.o)].filter(Boolean).flatMap(o=>{const l=ortFotos(o);return l.filter(f=>f.datum===l[0].datum).map(f=>[o,f])})}
+function fotosZumTeilen(id){return [get('orte',id),...placeList(id).map(x=>x.o)].filter(Boolean).flatMap(o=>{const g=gesamtFoto(o),l=einzelFotos(o);return [...(g?[g]:[]),...l.filter(f=>f.datum===l[0].datum)].map(f=>[o,f])})}
 function viewOrt(id){
   const o=get('orte',id);if(!o)return [h('h1',{},'Ort nicht gefunden'),h('a',{class:'btn',href:'#/orte'},'Zu den Orten')];
-  const s=withChildren(id),n=live('exemplare').filter(e=>s.has(e.ortId)).length,l=ortFotos(o),neu=l.filter(f=>f.datum===l[0].datum),kinder=childrenOf(id),teil=fotosZumTeilen(id),eltern=get('orte',o.elternId),offen=kinder.filter(k=>!k.fotos?.length);
+  const s=withChildren(id),n=live('exemplare').filter(e=>s.has(e.ortId)).length,ganzes=gesamtFoto(o),l=ganzes?[ganzes,...ortFotos(o).filter(f=>f!==ganzes)]:ortFotos(o),teile=ganzes?einzelFotos(o).filter((f,i,a)=>f.datum===a[0].datum):[],neu=ganzes?[ganzes,...teile]:l.filter(f=>f.datum===l[0].datum),alt=l.filter(f=>!neu.includes(f)),kinder=childrenOf(id),teil=fotosZumTeilen(id),eltern=get('orte',o.elternId),offen=kinder.filter(k=>!k.fotos?.length);
   const frueher=h('button',{hidden:true,onclick:()=>fotosZurueck(o)},'Frühere Fotos zurückholen');ortFotosFrei().then(x=>{frueher.hidden=!x.length}).catch(()=>{});
   const geschw=childrenOf(o.elternId).filter(x=>x.art===o.art),i=geschw.findIndex(x=>x.id===id),nach=geschw[i+1];
-  return [h('p',{class:'small',style:'margin:0 0 4px'},h('a',{href:eltern?'#/ort/'+eltern.id:'#/orte'},'‹ '+(eltern?pathOf(eltern.id):'Alle Orte'))),h('h1',{},o.name),
-    h('button',{onclick:()=>{F.ort=id;F.q='';listScroll=0;go('#/')}},plural(n,'Buch','Bücher')+' ansehen'),
+  return [h('p',{class:'small',style:'margin:0 0 4px'},o.art==='fach'?h('a',{href:'#/ort/'+id},'‹ '+pathOf(id)):h('a',{href:eltern?'#/ort/'+eltern.id:'#/orte'},'‹ '+(eltern?pathOf(eltern.id):'Alle Orte'))),h('h1',{},o.art==='fach'?'Fotos von '+o.name:o.name),
+    o.art!=='fach'&&h('button',{onclick:()=>{F.ort=id;F.q='';listScroll=0;go('#/')}},plural(n,'Buch','Bücher')+' ansehen'),
     h('div',{style:'height:14px'}),
-    l.length?[o.art==='fach'&&neu.length>1?[ortGesamt(o,neu),h('details',{class:'einzeln'},h('summary',{},'Einzelne Fotos ('+neu.length+')'),h('p',{class:'muted small'},'Zuschneiden, Datum ändern oder löschen. Das Gesamtbild passt sich an.'),neu.map(f=>ortFoto(o,f)))]:neu.map(f=>ortFoto(o,f)),l.length>neu.length&&h('details',{style:'margin:0 0 14px'},h('summary',{},'Ältere Fotos ('+(l.length-neu.length)+')'),l.slice(neu.length).map(f=>ortFoto(o,f)))]:h('section',{},h('p',{class:'muted',style:'margin:0'},o.art==='fach'?'Noch kein Foto. Am besten gerade und aus der Nähe, sodass die Buchrücken lesbar sind. Bei breiten Fächern zwei Fotos machen.':'Noch kein Foto. Fotografiere alles auf einmal, die Namen der Fächer blendet die App ein.')),
+    l.length?[ganzes?[ortFoto(o,ganzes),teile.length>0&&h('details',{class:'einzeln'},h('summary',{},'Einzelne Fotos zur Bucherkennung ('+teile.length+')'),teile.map(f=>ortFoto(o,f)))]:o.art==='fach'&&neu.length>1?[ortGesamt(o,neu),h('details',{class:'einzeln'},h('summary',{},'Einzelne Fotos ('+neu.length+')'),h('p',{class:'muted small'},'Zuschneiden, Datum ändern oder löschen. Das Gesamtbild passt sich an.'),neu.map(f=>ortFoto(o,f)))]:neu.map(f=>ortFoto(o,f)),alt.length>0&&h('details',{style:'margin:0 0 14px'},h('summary',{},'Ältere Fotos ('+alt.length+')'),alt.map(f=>ortFoto(o,f)))]:h('section',{},h('p',{class:'muted',style:'margin:0'},o.art==='fach'?'Noch kein Foto. Am besten gerade und aus der Nähe, sodass die Buchrücken lesbar sind. Dazu passt ein Foto vom ganzen Fach.':'Noch kein Foto. Fotografiere alles auf einmal, die Namen der Fächer blendet die App ein.')),
     h('section',{},h('h2',{},'Foto hinzufügen'),ortFotoKnoepfe(id),frueher),
-    kinder.length>0&&h('section',{},h('h2',{},o.art==='raum'?'Schränke und Regale':'Fächer'),offen.length>0&&h('p',{class:'muted small'},plural(offen.length,'hat','haben')+' noch kein Foto.'),kinder.map(k=>h('div',{class:'place'},ortKnopf(k),h('a',{href:'#/ort/'+k.id},h('strong',{style:'font-weight:500'},k.name),h('span',{class:'small muted'},k.fotos?.length?'Foto vom '+fmt(ortFotos(k)[0].datum):'Noch kein Foto'))))),
-    nach&&h('a',{class:'btn',href:'#/ort/'+nach.id},'Weiter zu '+nach.name),
+    kinder.length>0&&h('section',{},h('h2',{},o.art==='raum'?'Schränke und Regale':'Fächer'),offen.length>0&&h('p',{class:'muted small'},plural(offen.length,'hat','haben')+' noch kein Foto.'),kinder.map(k=>h('div',{class:'place'},ortKnopf(k),h('a',{href:'#/ort/'+k.id},h('strong',{style:'font-weight:500'},k.name),h('span',{class:'small muted'},k.fotos?.length?'Foto vom '+fmt(hauptFoto(k).datum):'Noch kein Foto'))))),
+    nach&&o.art!=='fach'&&h('a',{class:'btn',href:'#/ort/'+nach.id},'Weiter zu '+nach.name),
     teil.length>1&&h('button',{class:'main',onclick:()=>teileFotos(teil)},'Alle '+teil.length+' Fotos teilen')];
 }
 function ortFotoKnoepfe(id){
@@ -178,7 +186,7 @@ function ortFotoKnoepfe(id){
 }
 // Kleines Vorschaubild, führt zu den Fotos des Ortes
 function ortKnopf(o){
-  const f=ortFotos(o)[0],b=h('button',{type:'button',class:'ortmini','aria-label':'Fotos von '+o.name,onclick:()=>go('#/ort/'+o.id)});
+  const f=hauptFoto(o),b=h('button',{type:'button',class:'ortmini','aria-label':'Fotos von '+o.name,onclick:()=>go('#/ort/'+o.id)});
   b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.6"/></svg>';
   if(f){b.bildUrl=()=>fotoUrlOrt(f,320);seen.observe(b)}return b;
 }

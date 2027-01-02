@@ -60,7 +60,13 @@ const nahtUm=n=>({...n,l:n.r,r:n.l,s:1/n.s,y:-n.y/n.s});
 const nahtZu=(a,b)=>a.bildId+JSON.stringify(a.schnitt||0)+JSON.stringify(b.schnitt||0);
 const nahtVon=(a,b)=>b.naht?.zu===nahtZu(a,b)?b.naht:null;
 // Fotos, die zusammen ein Fach zeigen: gleicher Tag, in der Reihenfolge von links nach rechts
-const fachGruppe=(o,f)=>o.art==='fach'?(o.fotos||[]).filter(x=>x.datum===f.datum):[f];
+const fachGruppe=(o,f)=>o.art==='fach'?(o.fotos||[]).filter(x=>x.datum===f.datum&&!x.gesamt):[f];
+// Ein Foto, das deutlich breiter ist als die anderen, zeigt das ganze Fach. Wird je Foto nur einmal geprüft.
+async function gesamtErkennen(o,g){
+  const m=[];for(const f of g){const c=await fotoCanvas(f,400);if(!c)return false;m.push({f,w:c.width/c.height})}
+  const offen=m.filter(x=>x.f.gesamt===undefined).sort((a,b)=>b.w-a.w)[0],rest=m.filter(x=>x!==offen).map(x=>x.w).sort((a,b)=>a-b),mitte=rest[rest.length>>1],an=offen&&offen.w>=2.2&&offen.w>=mitte*1.5?offen.f.bildId:'';
+  const ids=new Set(g.map(f=>f.bildId));await ortFotoSave(o.id,l=>l.map(x=>ids.has(x.bildId)&&x.gesamt===undefined?{...x,gesamt:x.bildId===an}:x));return !!an;
+}
 const nahtLaeuft=new Map();
 // Fehlende Nähte suchen und speichern. Bei zwei Fotos wird auch die Reihenfolge berichtigt.
 function nahtErgaenzen(o,g){
@@ -84,12 +90,13 @@ async function gesamtCanvas(g,H){const l=[];for(const [i,f] of g.entries()){cons
 const gesamtUrl=g=>merkUrl('g'+g.map(f=>f.bildId+JSON.stringify([f.schnitt,f.naht])).join(),()=>gesamtCanvas(g,1200));
 // Karte mit dem durchgehenden Bild eines Fachs
 function ortGesamt(o,g){
-  const bild=h('div',{class:'ortbild'},h('p',{class:'muted',style:'padding:16px;margin:0'},'Die Fotos werden zusammengesetzt …')),hinweis=h('p',{class:'hinweis small',hidden:true,style:'margin-top:12px;margin-bottom:0'},'Die Fotos überlappen sich nicht erkennbar und stehen deshalb nur nebeneinander. Unter „Weitere Aktionen“ kannst du die Nahtstelle selbst setzen.');
+  const bild=h('div',{class:'ortbild'},h('p',{class:'muted',style:'padding:16px;margin:0'},'Die Fotos werden zusammengesetzt …')),hinweis=h('p',{class:'hinweis small',hidden:true,style:'margin-top:12px;margin-bottom:0'},'Die Fotos überlappen sich nicht erkennbar und stehen deshalb nur nebeneinander. Mach am besten ein Foto vom ganzen Fach, oder setze die Nahtstelle unter „Weitere Aktionen“ selbst.');
   const sektion=h('section',{class:'ortfoto'},h('div',{class:'ortleiste'},h('strong',{},pathOf(o.id)),h('span',{},fmt(g[0].datum))),h('div',{class:'ortrahmen'},bild),hinweis,
     h('div',{class:'two'},h('button',{type:'button',onclick:()=>vollansicht(o,jetzt()[0])},'Vergrößern'),h('button',{type:'button',onclick:()=>teileFotos([[o,g[0],()=>gesamtCanvas(jetzt(),1700)]])},'Teilen')),
     h('details',{style:'margin:4px 0 0'},h('summary',{},'Weitere Aktionen'),h('button',{type:'button',onclick:()=>nahtDialog(o,jetzt())},'Nahtstelle anpassen')));
   const jetzt=()=>{const l=(get('orte',o.id)?.fotos||[]),ids=g.map(f=>f.bildId);return l.filter(f=>ids.includes(f.bildId))};
   (async()=>{
+    if(g.some(f=>f.gesamt===undefined)&&await gesamtErkennen(o,g)){if(bild.isConnected){render(true);toast('Gesamtfoto erkannt. Es wird als Bild des Fachs gezeigt.')}return}
     if(g.some((f,i)=>i&&!nahtVon(g[i-1],f))&&!await nahtErgaenzen(o,g))return bild.replaceChildren(h('p',{class:'muted',style:'padding:16px;margin:0'},'Ein Foto ist nicht vorhanden. Es steckt nur in Backups mit Bildern.'));
     const l=jetzt(),u=await gesamtUrl(l);hinweis.hidden=!l.some((f,i)=>i&&f.naht?.gut===false);
     if(u)bild.replaceChildren(h('img',{src:u,alt:'Gesamtes Fach '+pathOf(o.id)+' vom '+fmt(g[0].datum),onclick:()=>vollansicht(o,l[0])}));
