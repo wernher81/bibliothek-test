@@ -40,7 +40,7 @@ async function imageUrl(id){
   const b=await loadImage(id);if(!b?.daten)return '';
   const u=URL.createObjectURL(new Blob([b.daten],{type:b.typ}));urls.set(id,u);return u;
 }
-function dropUrls(){for(const u of urls.values())URL.revokeObjectURL(u);urls.clear()}
+function dropUrls(){for(const u of urls.values())URL.revokeObjectURL(u);urls.clear();if(typeof schnittUrls!=='undefined'){for(const p of schnittUrls.values())p.then(u=>u&&URL.revokeObjectURL(u)).catch(()=>{});schnittUrls.clear()}}
 
 // Auswertungen über den Bestand
 const copiesOf=id=>live('exemplare').filter(e=>e.titelId===id);

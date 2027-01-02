@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION='0.4.1';
+const APP_VERSION='0.4.2';
 const SPRACHEN={ger:'Deutsch',eng:'Englisch',fre:'Französisch',ita:'Italienisch',spa:'Spanisch',dut:'Niederländisch',cze:'Tschechisch',hun:'Ungarisch',lat:'Latein'};
 const $=id=>document.getElementById(id),main=$('main');
 const ARTEN={buch:'Buch',hoerbuch:'Hörbuch',ebook:'E-Book'},ORT={raum:'Raum',regal:'Regal',fach:'Fach',digital:'Digitaler Ort'},FOTO={ruecken:'Buchrücken',hinten:'Rückseite',titelseite:'Titelseite',weiteres:'Weiteres Foto'},STATUS={gelesen:'Gelesen',nicht:'Nicht gelesen',begonnen:'Begonnen',geplant:'Geplant'};
@@ -30,7 +30,7 @@ function photoButtons(fn,a='Foto aufnehmen',b='Aus Galerie',primary=false){
   const mk=(label,cam)=>{const id='datei'+(++fileNo);return [h('input',{type:'file',id,class:'hide',accept:'image/*',capture:cam?'environment':null,onchange:e=>{const f=e.target.files[0];e.target.value='';if(f)fn(f)}}),h('label',{class:'btn'+(cam&&primary?' main':''),for:id},label)]};
   return h('div',{class:'two'},h('div',{},mk(a,true)),h('div',{},mk(b,false)));
 }
-const seen=new IntersectionObserver(es=>{for(const x of es)if(x.isIntersecting){seen.unobserve(x.target);imageUrl(x.target.dataset.bild).then(u=>{if(u)x.target.replaceChildren(h('img',{src:u,alt:''}))}).catch(()=>{})}},{rootMargin:'300px'});
+const seen=new IntersectionObserver(es=>{for(const x of es)if(x.isIntersecting){seen.unobserve(x.target);(x.target.bildUrl?x.target.bildUrl():imageUrl(x.target.dataset.bild)).then(u=>{if(u)x.target.replaceChildren(h('img',{src:u,alt:''}))}).catch(()=>{})}},{rootMargin:'300px'});
 function thumb(bildId,titel,big){const e=h('div',{class:'thumb'+(big?' big':''),'aria-hidden':'true'},(titel||'?').trim()[0]?.toUpperCase());if(bildId){e.dataset.bild=bildId;seen.observe(e)}return e}
 
 /* Bücherliste */
@@ -52,17 +52,20 @@ function filtered(){
   const newest=r=>r.ex.reduce((m,e)=>(e.erfasst||'')>m?e.erfasst:m,''),cmp=(a,b)=>a.localeCompare(b,'de',{numeric:true,sensitivity:'base'});
   const sorts={neu:(a,b)=>newest(b).localeCompare(newest(a)),titel:(a,b)=>cmp(a.t.titel,b.t.titel),autor:(a,b)=>cmp(nameSort(a.t.autoren?.[0])||'\uffff',nameSort(b.t.autoren?.[0])||'\uffff')||cmp(a.t.titel,b.t.titel),ort:(a,b)=>a.rang-b.rang};
   // Mehrere Exemplare: es zählt das erste, das zum gewählten Ort gehört
-  if(F.sort==='ort'){const r=ortRang();for(const x of rows){const l=x.ex.filter(e=>orte?orte.has(e.ortId):F.ort!=='-'||!get('orte',e.ortId)).sort((a,b)=>r.get(a.id)-r.get(b.id));x.rang=l.length?r.get(l[0].id):1e9;x.ort=l[0]?.ortId}}
+  if(F.sort==='ort'){const r=ortRang();for(const x of rows){const l=x.ex.filter(e=>orte?orte.has(e.ortId):F.ort!=='-'||!get('orte',e.ortId)).sort((a,b)=>r.get(a.id)-r.get(b.id));x.rang=l.length?r.get(l[0].id):1e9;x.ort=l[0]?.ortId;x.exId=l[0]?.id}}
   return rows.sort(sorts[F.sort]);
 }
 function viewBooks(){
   if(['ort','neu','titel','autor'].includes(META.sortierung))F.sort=META.sortierung;
-  const list=h('ul',{class:'list'}),count=h('p',{class:'muted',role:'status'}),total=live('titel').length;
+  const hinweis=h('p',{class:'muted small',hidden:true},'Zum Umordnen im Fach lange auf ein Buch drücken und ziehen.'),list=h('ul',{class:'list'}),count=h('p',{class:'muted',role:'status'}),total=live('titel').length;
   const fill=()=>{
     const r=filtered();count.textContent=r.length===total?plural(total,'Titel','Titel'):r.length+' von '+total+' Titeln';
     let vor=null;
-    list.replaceChildren(...r.flatMap(({t,ex,le,ort})=>{const wo=get('orte',ort)?ort:'',kopf=F.sort==='ort'&&wo!==vor?h('li',{class:'ortkopf'},wo?pathOf(wo):'Ohne Ort'):null;vor=wo;const wer=s=>[...new Set(le.filter(l=>l.status===s).map(l=>get('personen',l.personId)?.name).filter(Boolean))],read=wer('gelesen');
-      return [kopf,h('li',{},h('a',{class:'item',href:'#/buch/'+t.id},thumb(ex.find(e=>e.bildId)?.bildId,t.titel),h('div',{},h('h3',{},t.titel),h('p',{class:'muted'},namen(t.autoren)),h('p',{},[...new Set(ex.map(e=>(e.art!=='buch'?ARTEN[e.art]+', ':'')+(pathShort(e.ortId)||'ohne Ort')))].join(' · ')),read.length?h('p',{class:'muted'},'Gelesen: '+[...new Set(read)].join(', ')):null,wer('begonnen').length?h('p',{class:'muted'},'Begonnen: '+wer('begonnen').join(', ')):null)))].filter(Boolean)}));
+    list.replaceChildren(...r.flatMap(({t,ex,le,ort,exId})=>{const wo=get('orte',ort)?ort:'',kopf=F.sort==='ort'&&wo!==vor?h('li',{class:'ortkopf'},wo?pathOf(wo):'Ohne Ort'):null;vor=wo;const wer=s=>[...new Set(le.filter(l=>l.status===s).map(l=>get('personen',l.personId)?.name).filter(Boolean))],read=wer('gelesen');
+      const li=h('li',{'data-id':exId},h('a',{class:'item',draggable:'false',href:'#/buch/'+t.id},thumb(ex.find(e=>e.bildId)?.bildId,t.titel),h('div',{},h('h3',{},t.titel),h('p',{class:'muted'},namen(t.autoren)),h('p',{},[...new Set(ex.map(e=>(e.art!=='buch'?ARTEN[e.art]+', ':'')+(pathShort(e.ortId)||'ohne Ort')))].join(' · ')),read.length?h('p',{class:'muted'},'Gelesen: '+[...new Set(read)].join(', ')):null,wer('begonnen').length?h('p',{class:'muted'},'Begonnen: '+wer('begonnen').join(', ')):null)));
+      if(F.sort==='ort'&&mitPlatz(wo)){const nb=x=>x&&!x.classList.contains('ortkopf')?x.dataset.id:'';ziehbar(li,t.titel,()=>buchPlatz(exId,nb(li.previousElementSibling),nb(li.nextElementSibling)).catch(e=>toast(e.message)),x=>!x.classList.contains('ortkopf'))}
+      return [kopf,li].filter(Boolean)}));
+    hinweis.hidden=!list.querySelector('.ziehbar');
   };
   const sel=(k,opts)=>h('select',{value:F[k],onchange:e=>{F[k]=e.target.value;if(k==='sort')setMeta('sortierung',F.sort).catch(()=>{});fill();mark()}},opts),o=(v,t)=>h('option',{value:v},t);
   const sum=h('summary',{}),mark=()=>{const n=['ort','art','genre','lesen'].filter(k=>F[k]).length;sum.textContent='Filter und Sortierung'+(n?' ('+n+' aktiv)':'');reset.hidden=!n;chip.hidden=!F.ort;chip.textContent=F.ort==='-'?'✕  Ohne Ort':'✕  '+pathBack(F.ort)};
@@ -78,7 +81,7 @@ function viewBooks(){
       field('Ort',sel('ort',[...placeOptions('Alle Orte'),o('-','Ohne Ort')])),field('Art',sel('art',[o('','Alle'),...Object.entries(ARTEN).map(([k,v])=>o(k,v))])),
       field('Genre',sel('genre',[o('','Alle'),...genres.map(g=>o(g,g))])),field('Gelesen',sel('lesen',[o('','Alle'),o('gelesen','Gelesen'),o('nicht','Nicht gelesen'),o('begonnen','Begonnen'),o('geplant','Geplant'),o('leer','Nichts eingetragen'),o('ungelesen','Alle ungelesenen')]))),
       field('Sortierung',sel('sort',[o('ort','Wie im Regal'),o('neu','Zuletzt erfasst'),o('titel','Titel'),o('autor','Autor (Nachname)')])),reset),count,
-      F.ort&&F.ort!=='-'&&mitPlatz(F.ort)&&fachFolge(F.ort).length>1?h('button',{onclick:()=>buecherOrdnen(F.ort)},'Reihenfolge im Fach ändern'):null,list);
+hinweis,list);
   mark();fill();return out;
 }
 
@@ -329,48 +332,58 @@ function readDialog(titelId,l){
     ...(l?[['Eintrag löschen',async()=>{await save([['lesungen',gone(l)]]);render()},'danger']]:[]),['Abbrechen',()=>{}]]);
 }
 
-/* Reihenfolge durch Ziehen */
-// items: [{id,inhalt,unter}], unter ist eine weitere solche Liste. fertig bekommt nach jedem Loslassen die neue Folge der ids.
-function ziehListe(items,fertig){
-  const ul=h('ul',{class:'ziehliste'}),ids=()=>[...ul.children].map(l=>l.dataset.id);
-  ul.append(...items.map(({id,name,inhalt,unter})=>{
-    const griff=h('button',{type:'button',class:'griff','aria-label':name+' verschieben, auch mit den Pfeiltasten'},'≡'),li=h('li',{'data-id':id},h('div',{class:'ziehzeile'},h('div',{class:'ziehtext'},inhalt||name),griff),unter);
-    // Verschoben werden die Nachbarn, nicht das gezogene Element: sonst verliert der Browser den Finger.
-    const hoch=()=>{const v=li.previousElementSibling;if(!v)return false;li.after(v);return true},runter=()=>{const n=li.nextElementSibling;if(!n)return false;li.before(n);return true};
-    griff.onkeydown=e=>{const f={ArrowUp:hoch,ArrowDown:runter}[e.key];if(f){e.preventDefault();if(f())fertig(ids())}};
-    griff.onpointerdown=e=>{
-      e.preventDefault();griff.setPointerCapture(e.pointerId);li.classList.add('zieht');const vor=ids().join();let y=e.clientY,an=true;const box=ul.closest('dialog');
-      const pruef=()=>{for(let i=0;i<99;i++){const v=li.previousElementSibling?.getBoundingClientRect(),n=li.nextElementSibling?.getBoundingClientRect(),zh=li.firstChild.getBoundingClientRect().height;
-        if(v&&y<v.top+Math.min(v.height,zh)*.6&&hoch())continue;if(n&&y>n.bottom-Math.min(n.height,zh)*.6&&runter())continue;break}};
-      const roll=()=>{if(!an)return;const r=box?box.getBoundingClientRect():{top:0,bottom:innerHeight-70},d=y<r.top+70?-8:y>r.bottom-70?8:0;if(d){(box||window).scrollBy(0,d);pruef()}requestAnimationFrame(roll)};requestAnimationFrame(roll);
-      griff.onpointermove=w=>{y=w.clientY;pruef()};
-      griff.onpointerup=griff.onpointercancel=()=>{an=false;griff.onpointermove=griff.onpointerup=griff.onpointercancel=null;li.classList.remove('zieht');if(ids().join()!==vor)fertig(ids())};
-    };
-    return li}));
-  return ul;
+/* Reihenfolge ändern wie am iPhone: lange drücken, dann ziehen. */
+// Ein li seiner Liste beweglich machen. darf(nachbar) begrenzt den Bereich, fertig läuft nach dem Loslassen an neuer Stelle.
+function ziehbar(li,name,fertig,darf=()=>true){
+  const vor=()=>{const v=li.previousElementSibling;return v&&darf(v)?v:null},nach=()=>{const n=li.nextElementSibling;return n&&darf(n)?n:null};
+  // Verschoben werden die Nachbarn, nicht das gezogene Element: sonst verliert der Browser den Finger.
+  const hoch=()=>{const v=vor();v&&li.after(v);return !!v},runter=()=>{const n=nach();n&&li.before(n);return !!n};
+  let warte=0,x0=0,y0=0,y=0,griff=0,start=null,zug=false;
+  const lage=()=>{li.style.transform='';li.style.transform='translateY('+(y-griff-li.getBoundingClientRect().top)+'px) scale(1.02)'};
+  const pruef=()=>{
+    for(let i=0;i<99;i++){const v=vor()?.getBoundingClientRect(),n=nach()?.getBoundingClientRect(),oben=y-griff;
+      // Getauscht wird, wenn die Kante die Mitte des Nachbarn erreicht
+      if(v&&oben<v.top+v.height/2&&hoch())continue;if(n&&oben+li.offsetHeight>n.top+n.height/2&&runter())continue;break}lage()};
+  // Am oberen und unteren Rand mitlaufen
+  const roll=()=>{if(!zug)return;const d=y<110?-9:y>innerHeight-130?9:0;if(d&&Math.abs(y-y0)>8){scrollBy(0,d);pruef()}requestAnimationFrame(roll)};
+  const halt=()=>{clearTimeout(warte);warte=0};
+  const an=(x,yy)=>{halt();x0=x;y0=y=yy;warte=setTimeout(()=>{warte=0;zug=true;start=li.previousElementSibling;griff=y-li.getBoundingClientRect().top;li.classList.add('zieht');getSelection()?.removeAllRanges();lage();navigator.vibrate?.(12);requestAnimationFrame(roll)},380)};
+  // true, solange gezogen wird. Bewegt sich der Finger vorher, ist es Scrollen.
+  const zu=(x,yy)=>{if(zug){y=yy;pruef();return true}if(warte&&Math.hypot(x-x0,yy-y0)>9)halt();return false};
+  const ab=()=>{halt();if(!zug)return false;zug=false;li.classList.remove('zieht');li.style.transform='';if(li.previousElementSibling!==start)fertig();
+    const stopp=e=>{e.preventDefault();e.stopPropagation()};addEventListener('click',stopp,{capture:true,once:true});setTimeout(()=>removeEventListener('click',stopp,{capture:true}),60);return true};
+  // Innen liegende Listen zuerst: ein Fach zieht nicht gleich den ganzen Schrank
+  li.addEventListener('touchstart',e=>{if(e.zieh)return;e.zieh=true;if(e.touches.length>1)return ab();an(e.touches[0].clientX,e.touches[0].clientY)},{passive:true});
+  li.addEventListener('touchmove',e=>{if((warte||zug)&&zu(e.touches[0].clientX,e.touches[0].clientY)&&e.cancelable)e.preventDefault()},{passive:false});
+  li.addEventListener('touchend',e=>{if(ab()&&e.cancelable)e.preventDefault()});li.addEventListener('touchcancel',ab);
+  li.addEventListener('mousedown',e=>{if(e.zieh||e.button)return;e.zieh=true;an(e.clientX,e.clientY);const m=w=>zu(w.clientX,w.clientY),u=()=>{removeEventListener('mousemove',m);removeEventListener('mouseup',u);ab()};addEventListener('mousemove',m);addEventListener('mouseup',u)});
+  li.addEventListener('contextmenu',e=>e.preventDefault());li.addEventListener('dragstart',e=>e.preventDefault());
+  // Ersatz für die Tastatur
+  li.addEventListener('keydown',e=>{const f=e.altKey&&{ArrowUp:hoch,ArrowDown:runter}[e.key];if(!f||e.zieh)return;e.zieh=true;e.preventDefault();const a=document.activeElement;if(f()){fertig();a?.focus()}});
+  li.classList.add('ziehbar');li.dataset.name=name;return li;
 }
-// Bücher eines Fachs ordnen
-function buecherOrdnen(ortId){
-  const l=fachFolge(ortId),by=new Map(l.map(e=>[e.id,e]));let neu=l.map(e=>e.id);
-  dialog('Reihenfolge im Fach',[h('p',{class:'muted small'},pathOf(ortId)+'. Oben steht, was im Regal ganz links ist. Ziehe am Griff rechts.'),ziehListe(l.map(e=>{const t=get('titel',e.titelId)||{titel:'?'};return {id:e.id,name:t.titel,inhalt:[h('strong',{},t.titel),h('span',{class:'muted small'},namen(t.autoren))]}}),x=>{neu=x})],[
-    ['Speichern',async()=>{const o=folgeOps(neu.map(id=>({...(get('exemplare',id)||by.get(id))})).filter(e=>get('exemplare',e.id)?.ortId===ortId));if(o.length)await save(o);render(true)},'main'],['Abbrechen',()=>{}]]);
+// Ein Buch im Fach an die Stelle setzen, an der es in der Liste jetzt steht. Ausgeblendete Bücher behalten ihren Platz.
+async function buchPlatz(id,vorher,nachher){
+  const e=get('exemplare',id);if(!e)return;const l=fachFolge(e.ortId).filter(x=>x.id!==id),v=l.findIndex(x=>x.id===vorher),n=l.findIndex(x=>x.id===nachher);
+  l.splice(v>=0?v+1:n>=0?n:0,0,e);const o=folgeOps(l);if(o.length)await save(o);
 }
 /* Orte */
-let ortSort=false;
-const ortListe=eltern=>{const l=childrenOf(eltern);return l.length?ziehListe(l.map(o=>({id:o.id,name:o.name,unter:ortListe(o.id)})),ids=>save(ids.flatMap((id,i)=>{const o=get('orte',id);return o&&o.reihenfolge!==i+1?[['orte',{...o,reihenfolge:i+1}]]:[]})).catch(e=>toast(e.message))):null};
 function viewPlaces(){
   const ex=live('exemplare'),n=id=>{const s=withChildren(id);return ex.filter(e=>s.has(e.ortId)).length},ohne=ex.filter(e=>!get('orte',e.ortId)).length;
   const next={raum:'Regal',regal:'Fach'};
   // Räume sind anfangs offen, Schränke zu. Was der Nutzer ändert, bleibt gemerkt.
-  const auf=o=>META.orteOffen?.[o.id]??o.art==='raum',zeilen=(id='',depth=0)=>childrenOf(id).flatMap(o=>[{o,depth},...(auf(o)?zeilen(o.id,depth+1):[]),...(next[o.art]&&(auf(o)||!childrenOf(o.id).length)?[{plus:o,depth:depth+1}]:[])]),mitKind=live('orte').filter(o=>childrenOf(o.id).length),alleAuf=mitKind.every(auf);
+  const auf=o=>META.orteOffen?.[o.id]??o.art==='raum',mitKind=live('orte').filter(o=>childrenOf(o.id).length),alleAuf=mitKind.every(auf);
   const klapp=async(l,an)=>{await setMeta('orteOffen',{...(META.orteOffen||{}),...Object.fromEntries(l.map(o=>[o.id,an]))});render(true)};
-  const sortKnopf=live('orte').length>1&&h('button',{class:'allesauf',onclick:()=>{ortSort=!ortSort;render(true)}},ortSort?'Fertig':'Reihenfolge');
-  if(ortSort&&sortKnopf)return [h('h1',{},'Orte'),h('section',{},h('div',{class:'ortkopfzeile'},sortKnopf),h('p',{class:'muted small'},'Ziehe am Griff rechts. Fächer bleiben dabei in ihrem Schrank, Schränke in ihrem Raum.'),ortListe(''))];
+  const plus=(o,depth)=>h('div',{class:'place',style:'padding-left:'+(depth*12+28)+'px'},h('button',{class:'plus','aria-label':next[o.art]+' in '+o.name+' anlegen',onclick:()=>placeDialog(null,o)},'+ '+next[o.art]+' anlegen'));
+  const zeile=(o,depth)=>{const k=childrenOf(o.id).length,offen=auf(o);return h('div',{class:'place',style:'padding-left:'+depth*12+'px'},k?h('button',{class:'klapp','aria-expanded':String(offen),'aria-label':o.name+(offen?' zuklappen':' aufklappen'),onclick:()=>klapp([o],!offen)},h('span',{},'›')):mitKind.length>0&&h('i',{class:'klapp'}),o.art!=='digital'&&ortKnopf(o),
+    h('a',{href:'#/',draggable:'false',onclick:()=>{F.ort=o.id;F.q='';listScroll=0}},h('strong',{style:depth?'font-weight:500':''},o.name),h('span',{class:'small ortlink'},plural(n(o.id),'Buch','Bücher')+(k&&!offen?' in '+plural(k,...(o.art==='raum'?['Schrank','Schränken']:['Fach','Fächern'])):'')+'\u00a0›')),h('button',{'aria-label':o.name+' bearbeiten',onclick:()=>placeDialog(o)},'Ändern'))};
+  const liste=(eltern='',depth=0)=>{const ul=h('ul',{class:'ortliste'}),l=childrenOf(eltern),fertig=()=>save([...ul.children].flatMap((li,i)=>{const o=get('orte',li.dataset.id);return o&&o.reihenfolge!==i+1?[['orte',{...o,reihenfolge:i+1}]]:[]})).catch(e=>toast(e.message));
+    ul.append(...l.map(o=>{const k=childrenOf(o.id).length,li=h('li',{'data-id':o.id},zeile(o,depth),k>0&&auf(o)&&liste(o.id,depth+1),next[o.art]&&(auf(o)||!k)&&plus(o,depth+1));return l.length>1?ziehbar(li,o.name,fertig):li}));return ul};
   return [h('h1',{},'Orte'),h('section',{},!live('orte').length&&h('p',{},'Lege zuerst einen Raum an, dann Regale und bei Bedarf Fächer. Für E-Books und Hörbücher gibt es digitale Orte.'),
-    sortKnopf&&h('div',{class:'ortkopfzeile'},mitKind.length>1&&h('button',{class:'allesauf',onclick:()=>klapp(mitKind,!alleAuf)},alleAuf?'Alles zuklappen':'Alles aufklappen'),sortKnopf),
-    zeilen().map(({o,depth,plus})=>{if(plus)return h('div',{class:'place',style:'padding-left:'+(depth*12+28)+'px'},h('button',{class:'plus','aria-label':next[plus.art]+' in '+plus.name+' anlegen',onclick:()=>placeDialog(null,plus)},'+ '+next[plus.art]+' anlegen'));const k=childrenOf(o.id).length,offen=auf(o);return h('div',{class:'place',style:'padding-left:'+depth*12+'px'},k?h('button',{class:'klapp','aria-expanded':String(offen),'aria-label':o.name+(offen?' zuklappen':' aufklappen'),onclick:()=>klapp([o],!offen)},h('span',{},'›')):mitKind.length>0&&h('i',{class:'klapp'}),o.art!=='digital'&&ortKnopf(o),h('a',{href:'#/',onclick:()=>{F.ort=o.id;F.q='';listScroll=0}},h('strong',{style:depth?'font-weight:500':''},o.name),h('span',{class:'small ortlink'},plural(n(o.id),'Buch','Bücher')+(k&&!offen?' in '+plural(k,...(o.art==='raum'?['Schrank','Schränken']:['Fach','Fächern'])):'')+'\u00a0›')),h('button',{'aria-label':o.name+' bearbeiten',onclick:()=>placeDialog(o)},'Ändern'))}),
+    mitKind.length>1&&h('button',{class:'allesauf',onclick:()=>klapp(mitKind,!alleAuf)},alleAuf?'Alles zuklappen':'Alles aufklappen'),
+    liste(),
     ohne>0&&h('div',{class:'place'},h('a',{href:'#/',onclick:()=>{F.ort='-';F.q=''}},'Ohne Ort',h('span',{class:'small ortlink'},plural(ohne,'Buch','Bücher')+' ansehen ›')))),
-    h('button',{class:'main',onclick:()=>placeDialog(null,null,'raum')},'Raum anlegen'),h('button',{onclick:()=>placeDialog(null,null,'digital')},'Digitalen Ort anlegen')];
+    live('orte').length>1&&h('p',{class:'muted small',style:'text-align:center'},'Zum Umordnen lange drücken und ziehen.'),h('button',{class:'main',onclick:()=>placeDialog(null,null,'raum')},'Raum anlegen'),h('button',{onclick:()=>placeDialog(null,null,'digital')},'Digitalen Ort anlegen')];
 }
 function placeDialog(o,eltern,art){
   art=o?.art||art||{raum:'regal',regal:'fach'}[eltern.art];
@@ -448,7 +461,7 @@ function render(keep){
   main.replaceChildren(...v().flat(9).filter(x=>x!=null&&x!==false&&x!==''));
   document.querySelectorAll('nav a').forEach(a=>{const p=a.getAttribute('href').slice(2);if(p===({form:'neu',buch:'',ort:'orte'}[page]??(page||'')))a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
   if(keep===true||last===hash)scrollTo(0,y);else{scrollTo(0,hash==='#/'?listScroll:0);main.focus({preventScroll:true})}
-  if(page!=='orte')ortSort=false;last=hash;
+  last=hash;
 }
 addEventListener('hashchange',()=>{if(last==='#/')listScroll=scrollY;render()});
 (async()=>{

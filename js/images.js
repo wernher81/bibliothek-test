@@ -79,10 +79,11 @@ async function ocrGedreht(canvas,say){
 }
 // Buchrand vorschlagen, Ecken einzeln verschiebbar, danach entzerren. Liefert Canvas oder null bei Abbruch.
 // regal: Fach oder Schrank statt Buch. Dort bliebe die Randerkennung an einzelnen Büchern hängen, der Rahmen beginnt daher beim ganzen Bild.
-// Das Ergebnis trägt in „lage“, wie gedreht und geschnitten wurde.
-function cropDialog(src,max=2400,regal=false){
+// Geliefert wird dann kein Bild, sondern nur der Rahmen {viertel,ecken}. start ist ein schon gespeicherter Rahmen.
+function cropDialog(src,max=2400,regal=false,start=null){
   return new Promise(done=>{
-    let cur=src,ecken,drag=null,out=null,viertel=0;
+    let cur=src,ecken,drag=null,out=null,viertel=0;const ganz=()=>[[0,0],[1,0],[1,1],[0,1]];
+    if(start){viertel=start.viertel||0;if(viertel)cur=drehen(src,viertel*90)}let merk=start?.ecken||null;
     const view=h('canvas',{class:'cropimg'}),svg=document.createElementNS('http://www.w3.org/2000/svg','svg'),dunkel=document.createElementNS(svg.namespaceURI,'path'),linie=document.createElementNS(svg.namespaceURI,'path');
     svg.setAttribute('viewBox','0 0 1 1');svg.setAttribute('preserveAspectRatio','none');svg.setAttribute('class','cropsvg');dunkel.setAttribute('class','dunkel');linie.setAttribute('class','linie');svg.append(dunkel,linie);
     const grips=['links oben','rechts oben','rechts unten','links unten'].map((t,i)=>h('i',{class:'grip','data-k':i,'aria-label':'Ecke '+t})),lupe=h('canvas',{class:'lupe',width:240,height:240,hidden:true}),text=h('p',{class:'muted'}),wrap=h('div',{class:'cropwrap'+(regal?' regal':'')},view,svg,grips,lupe);
@@ -91,19 +92,24 @@ function cropDialog(src,max=2400,regal=false){
       const s=draw(cur,cur.width,cur.height,1000);view.width=s.width;view.height=s.height;view.getContext('2d').drawImage(s,0,0);wrap.style.aspectRatio=s.width+'/'+s.height;wrap.style.maxWidth='min(100%, '+(52*s.width/s.height).toFixed(1)+'vh)';
       let f=null;if(!regal)try{f=findBook(cur)}catch(e){console.error(e)}
       // Etwas nach innen, damit kein Streifen vom Hintergrund bleibt
-      if(f){const m=[0,1].map(k=>f.ecken.reduce((a,e)=>a+e[k],0)/4);ecken=f.ecken.map(e=>e.map((v,k)=>m[k]+(v-m[k])*.99))}else ecken=regal?[[0,0],[1,0],[1,1],[0,1]]:[[.06,.04],[.94,.04],[.94,.96],[.06,.96]];
+      if(f){const m=[0,1].map(k=>f.ecken.reduce((a,e)=>a+e[k],0)/4);ecken=f.ecken.map(e=>e.map((v,k)=>m[k]+(v-m[k])*.99))}else ecken=regal?merk||ganz():[[.06,.04],[.94,.04],[.94,.96],[.06,.96]];
       text.textContent=regal?'Ziehe die vier Ecken an den Rand des Fachs oder Schranks. Schräge Fotos werden dabei gerade gerückt.':f?'Buch erkannt. Passt der Rahmen nicht, ziehe die Ecken zurecht. Schräge Fotos werden gerade gerückt.':'Der Buchrand wurde nicht erkannt. Ziehe die vier Ecken an den Rand des Buchs.';paint();
     };
     // Lupe, weil der Finger die Ecke verdeckt
-    const zoom=i=>{const [x,y]=ecken[i],c=lupe.getContext('2d'),r=cur.width*.07;c.fillStyle='#000';c.fillRect(0,0,240,240);c.drawImage(cur,x*cur.width-r,y*cur.height-r,2*r,2*r,0,0,240,240);c.strokeStyle='#fff';c.lineWidth=3;c.beginPath();c.moveTo(120,95);c.lineTo(120,145);c.moveTo(95,120);c.lineTo(145,120);c.stroke();lupe.className='lupe '+(x<.5?'rechts':'links')};
+    const zoom=i=>{const [x,y]=ecken[i],c=lupe.getContext('2d'),r=cur.width*.07;c.fillStyle='#000';c.fillRect(0,0,240,240);
+      // Ausschnitt selbst auf das Bild begrenzen: Safari verschiebt ihn sonst, sobald er über den Rand ragt.
+      const k=120/r,px=x*cur.width,py=y*cur.height,l=Math.max(0,px-r),o=Math.max(0,py-r),re=Math.min(cur.width,px+r),u=Math.min(cur.height,py+r);c.drawImage(cur,l,o,re-l,u-o,(l-px+r)*k,(o-py+r)*k,(re-l)*k,(u-o)*k);
+      // Die beiden Kanten des Rahmens mitzeichnen
+      for(const j of [(i+1)%4,(i+3)%4]){c.strokeStyle='#ffb547';c.lineWidth=3;c.beginPath();c.moveTo(120,120);c.lineTo(120+(ecken[j][0]*cur.width-px)*k,120+(ecken[j][1]*cur.height-py)*k);c.stroke()}
+      c.strokeStyle='#fff';c.lineWidth=3;c.beginPath();c.moveTo(120,95);c.lineTo(120,145);c.moveTo(95,120);c.lineTo(145,120);c.stroke();lupe.className='lupe '+(x<.5?'rechts':'links')};
     const konvex=e=>e.every((a,i)=>{const b=e[(i+1)%4],c=e[(i+2)%4];return (b[0]-a[0])*(c[1]-b[1])-(b[1]-a[1])*(c[0]-b[0])>.002});
     const pos=e=>{const r=wrap.getBoundingClientRect();return [(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height]};
     wrap.onpointerdown=e=>{const k=e.target.dataset?.k;if(k===undefined)return;const [x,y]=pos(e);drag={k:Number(k),dx:ecken[k][0]-x,dy:ecken[k][1]-y};wrap.setPointerCapture(e.pointerId);e.preventDefault();zoom(drag.k);lupe.hidden=false};
     wrap.onpointermove=e=>{if(!drag)return;const [x,y]=pos(e),neu=ecken.map(v=>v);neu[drag.k]=[x+drag.dx,y+drag.dy].map(v=>Math.min(1,Math.max(0,v)));if(konvex(neu)){ecken=neu;paint();zoom(drag.k)}};
     wrap.onpointerup=wrap.onpointercancel=()=>{drag=null;lupe.hidden=true};
     dialog('Bild zuschneiden',[text,wrap],[
-      ['Übernehmen',()=>{const ganz=regal&&ecken.every((e,i)=>e.every((v,k)=>Math.abs(v-[[0,0],[1,0],[1,1],[0,1]][i][k])<.004));out=ganz?cur:straighten(cur,ecken,max);if(regal)out.lage={viertel,ecken:ganz?null:ecken}},'main'],['Ganzes Bild',()=>{out=cur;if(regal)out.lage={viertel,ecken:null}}],
-      ['Drehen',()=>{cur=drehen(cur,90);viertel=(viertel+1)%4;show();return false}],
+      ['Übernehmen',()=>{const rund=v=>Math.round(v*1e4)/1e4;out=!regal?straighten(cur,ecken,max):{viertel,ecken:ecken.every((e,i)=>e.every((v,k)=>Math.abs(v-ganz()[i][k])<.004))?null:ecken.map(e=>e.map(rund))}},'main'],['Ganzes Bild',()=>{out=regal?{viertel,ecken:null}:cur}],
+      ['Drehen',()=>{cur=drehen(cur,90);viertel=(viertel+1)%4;if(regal){const e=ecken.map(([x,y])=>[1-y,x]);merk=[e[3],e[0],e[1],e[2]]}show();return false}],
       ['Abbrechen',()=>{}]],()=>done(out));
     show();
   });
