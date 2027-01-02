@@ -38,6 +38,7 @@ function fachMenue(o){
     ...(g.length===1?[['Foto zuschneiden oder drehen',zu(()=>ortFotoSchnitt(o,g[0]))]]:g.length>1?[['Nahtstelle anpassen',zu(()=>nahtDialog(o,g))]]:[]),
     ...(teil.length?[[teil.length===1?'Foto teilen':'Alle '+teil.length+' Fotos teilen',zu(()=>teileFotos(teil))]]:[]),
     [META.zeigeStatus?'Lesestatus ausblenden':'Lesestatus anzeigen',async()=>{await setMeta('zeigeStatus',!META.zeigeStatus);render(true)}],
+    ['Gelesen eintragen',zu(()=>gelesenDialog(o))],
     ['Buch hier erfassen',zu(async()=>{await setMeta('standort',o.id);go('#/neu')})],['Name ändern oder löschen',zu(()=>placeDialog(o))],['Schließen',()=>{}]]);
 }
 function viewFach(o){
@@ -51,7 +52,7 @@ function viewFach(o){
   const seite=h('div',{class:'fachseite'},
     h('div',{class:'fachkopf'},h('a',{class:'rund',href:eltern?'#/ort/'+eltern.id:'#/orte','aria-label':'Zurück zu '+(eltern?.name||'den Orten')},zeichen('zurueck')),h('div',{},h('h1',{},o.name),h('p',{},eltern?.name||'')),fotoWahl(o.id,zeichen('foto'),true,null,'rund'),h('button',{type:'button',class:'rund','aria-label':'Weitere Aktionen',onclick:()=>fachMenue(get('orte',o.id))},zeichen('mehr'))),
     geschw.length>1&&chips,fachBild(o),
-    h('div',{class:'fachzahl'},h('strong',{},plural(l.length,'Buch','Bücher')),l.length>1&&h('span',{},'von links nach rechts')),
+    h('div',{class:'fachzahl'},h('strong',{},plural(l.length,'Buch','Bücher')),l.length>1&&h('span',{},'von links nach rechts'),l.length>0&&h('button',{onclick:async()=>{await setMeta('standort',o.id);go('#/neu')}},'+ Buch')),
     l.length?liste:h('div',{class:'fachleer'},h('p',{class:'muted'},'In diesem Fach ist noch kein Buch erfasst.'),h('button',{class:'main',onclick:async()=>{await setMeta('standort',o.id);go('#/neu')}},'Buch hier erfassen'),h('button',{onclick:listeEinfuegen},'Liste einfügen')));
   requestAnimationFrame(()=>{liste.scrollTop=fachStand.get(o.id)||0;const a=chips.querySelector('[aria-current]');if(a)chips.scrollLeft=a.offsetLeft-chips.clientWidth/2+a.offsetWidth/2});
   return [seite];

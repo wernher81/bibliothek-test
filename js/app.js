@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION='0.4.6';
+const APP_VERSION='0.5.0';
 const SPRACHEN={ger:'Deutsch',eng:'Englisch',fre:'Französisch',ita:'Italienisch',spa:'Spanisch',dut:'Niederländisch',cze:'Tschechisch',hun:'Ungarisch',lat:'Latein'};
 const $=id=>document.getElementById(id),main=$('main');
 const ARTEN={buch:'Buch',hoerbuch:'Hörbuch',ebook:'E-Book'},ORT={raum:'Raum',regal:'Regal',fach:'Fach',digital:'Digitaler Ort'},FOTO={ruecken:'Buchrücken',hinten:'Rückseite',titelseite:'Titelseite',weiteres:'Weiteres Foto'},STATUS={gelesen:'Gelesen',nicht:'Nicht gelesen',begonnen:'Begonnen',geplant:'Geplant'};
@@ -385,7 +385,7 @@ function viewPlaces(){
     mitKind.length>1&&h('button',{class:'allesauf',onclick:()=>klapp(mitKind,!alleAuf)},alleAuf?'Alles zuklappen':'Alles aufklappen'),
     liste(),
     ohne>0&&h('div',{class:'place'},h('a',{href:'#/',onclick:()=>{F.ort='-';F.q=''}},'Ohne Ort',h('span',{class:'small ortlink'},plural(ohne,'Buch','Bücher')+' ansehen ›')))),
-    live('orte').length>1&&h('p',{class:'muted small',style:'text-align:center'},'Zum Umordnen lange drücken und ziehen.'),h('button',{class:'main',onclick:()=>placeDialog(null,null,'raum')},'Raum anlegen'),h('button',{onclick:()=>placeDialog(null,null,'digital')},'Digitalen Ort anlegen')];
+    live('orte').length>1&&h('p',{class:'muted small',style:'text-align:center'},'Zum Umordnen lange drücken und ziehen.'),h('button',{class:'main',onclick:()=>SW?go('#/schrank'):schrankNeu()},SW?'Schrank aus Fotos fortsetzen':'Schrank aus Fotos anlegen'),h('button',{onclick:()=>placeDialog(null,null,'raum')},'Raum anlegen'),h('button',{onclick:()=>placeDialog(null,null,'digital')},'Digitalen Ort anlegen')];
 }
 function placeDialog(o,eltern,art){
   art=o?.art||art||{raum:'regal',regal:'fach'}[eltern.art];
@@ -459,10 +459,10 @@ let last='';
 function render(keep){
   const hash=location.hash||'#/',[,page,id]=hash.split('/'),y=scrollY;
   if(last==='#/'&&hash!=='#/')listScroll=y;
-  const views={'':viewBooks,neu:viewAdd,form:viewForm,buch:()=>viewBook(id),orte:viewPlaces,ort:()=>get('orte',id)?.art==='fach'?viewFach(get('orte',id)):viewOrt(id),fotos:()=>viewOrt(id),mehr:viewMore},v=views[page||'']||viewBooks;
+  const views={'':viewBooks,neu:viewAdd,form:viewForm,buch:()=>viewBook(id),orte:viewPlaces,ort:()=>get('orte',id)?.art==='fach'?viewFach(get('orte',id)):viewOrt(id),fotos:()=>viewOrt(id),schrank:viewSchrank,mehr:viewMore},v=views[page||'']||viewBooks;
   const fach=page==='ort'&&get('orte',id)?.art==='fach';$('kopf').hidden=page==='form'||page==='buch'||fach;document.body.classList.toggle('fest',fach);if(fach)document.documentElement.style.setProperty('--nav',document.querySelector('nav').offsetHeight+'px');
   main.replaceChildren(...v().flat(9).filter(x=>x!=null&&x!==false&&x!==''));
-  document.querySelectorAll('nav a').forEach(a=>{const p=a.getAttribute('href').slice(2);if(p===({form:'neu',buch:'',ort:'orte',fotos:'orte'}[page]??(page||'')))a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
+  document.querySelectorAll('nav a').forEach(a=>{const p=a.getAttribute('href').slice(2);if(p===({form:'neu',buch:'',ort:'orte',fotos:'orte',schrank:'orte'}[page]??(page||'')))a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
   if(keep===true||last===hash)scrollTo(0,y);else{scrollTo(0,hash==='#/'?listScroll:0);main.focus({preventScroll:true})}
   last=hash;
 }

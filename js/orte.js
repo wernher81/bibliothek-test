@@ -142,7 +142,7 @@ function vollansicht(o,f){
     .then(()=>{mass();if(!bereit){bereit=true;roll.scrollLeft=teile.find(z=>z.x.bildId===f.bildId)?.t.offsetLeft||0}}).catch(()=>toast('Das Foto konnte nicht geladen werden.'));
 }
 // Zum Teilen: Kopfzeile über dem Foto, damit kein Buch verdeckt wird
-async function fotoMitNamen(o,f,bild){
+async function fotoMitNamen(o,f,bild,guete=.85){
   const q=await (bild?bild():fotoCanvas(f,2600));if(!q)return null;
   const g=Math.round(Math.max(q.width,q.height)/46),k=Math.round(g*2.2),c=document.createElement('canvas');c.width=q.width;c.height=q.height+k;
   const x=c.getContext('2d'),schrift=(n,w=600)=>{x.font=w+' '+n+'px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif'};x.fillStyle='#202039';x.fillRect(0,0,c.width,k);x.drawImage(q,0,k);x.textBaseline='middle';
@@ -150,7 +150,7 @@ async function fotoMitNamen(o,f,bild){
   const name=pathOf(o.id),platz=c.width-tw-g*2.6;schrift(g);const nw=x.measureText(name).width;if(nw>platz)schrift(Math.floor(g*platz/nw));x.fillStyle='#fff';x.textAlign='left';x.fillText(name,g*.8,k/2);
   schrift(g);x.textAlign='center';
   for(const [id,p] of Object.entries(f.marken||{})){const [mx,my]=markeZeig(f,p);if(!get('orte',id)||!withChildren(o.id).has(id))continue;const t=markenText(id,o.id),w=x.measureText(t).width+g*1.2,hh=g*1.8,px=Math.min(c.width-w/2,Math.max(w/2,mx*q.width)),py=k+Math.min(q.height-hh/2,Math.max(hh/2,my*q.height));x.fillStyle='rgba(32,32,57,.85)';x.fillRect(px-w/2,py-hh/2,w,hh);x.fillStyle='#fff';x.fillText(t,px,py)}
-  const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.85));if(!blob)throw Error('Das Bild konnte nicht verarbeitet werden.');
+  const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',guete));if(!blob)throw Error('Das Bild konnte nicht verarbeitet werden.');
   return new File([blob],(name+' '+f.datum).replace(/[^\p{L}\p{N}]+/gu,'_')+'.jpg',{type:'image/jpeg'});
 }
 async function teileFotos(liste){
@@ -175,7 +175,8 @@ function viewOrt(id){
     o.art!=='fach'&&h('div',{class:'two'},h('button',{onclick:()=>{F.ort=id;F.q='';listScroll=0;go('#/')}},plural(n,'Buch','Bücher')+'\u00a0›'),h('button',{onclick:()=>placeDialog(o)},'Name ändern')),
     h('div',{style:'height:14px'}),
     l.length?[ganzes?[ortFoto(o,ganzes),teile.length>0&&h('details',{class:'einzeln'},h('summary',{},'Einzelne Fotos zur Bucherkennung ('+teile.length+')'),teile.map(f=>ortFoto(o,f)))]:o.art==='fach'&&neu.length>1?[ortGesamt(o,neu),h('details',{class:'einzeln'},h('summary',{},'Einzelne Fotos ('+neu.length+')'),h('p',{class:'muted small'},'Zuschneiden, Datum ändern oder löschen. Das Gesamtbild passt sich an.'),neu.map(f=>ortFoto(o,f)))]:neu.map(f=>ortFoto(o,f)),alt.length>0&&h('details',{style:'margin:0 0 14px'},h('summary',{},'Ältere Fotos ('+alt.length+')'),alt.map(f=>ortFoto(o,f)))]:h('section',{},h('p',{class:'muted',style:'margin:0'},o.art==='fach'?'Noch kein Foto. Am besten gerade und aus der Nähe, sodass die Buchrücken lesbar sind. Dazu passt ein Foto vom ganzen Fach.':o.art==='digital'?'Noch kein eigenes Bild. Du kannst ein Foto oder ein Bildschirmfoto verwenden.':'Noch kein Foto. Fotografiere alles auf einmal, die Namen der Fächer blendet die App ein.')),
-    h('section',{},h('h2',{},'Foto hinzufügen'),ortFotoKnoepfe(id),frueher),
+    h('section',{},h('h2',{},'Foto hinzufügen'),ortFotoKnoepfe(id),o.art==='regal'&&h('button',{onclick:()=>schrankNeu(o)},'Mehrere Fotos zuordnen'),frueher),
+    o.art==='regal'&&kinder.length>0&&claudeKarte(o),
     kinder.length>0&&h('section',{},h('h2',{},o.art==='raum'?'Schränke und Regale':'Fächer'),offen.length>0&&h('p',{class:'muted small'},plural(offen.length,'hat','haben')+' noch kein Foto.'),kinder.map(k=>h('div',{class:'place'},ortKnopf(k),h('a',{href:'#/ort/'+k.id},h('strong',{style:'font-weight:500'},k.name),h('span',{class:'small muted'},k.fotos?.length?'Foto vom '+fmt(hauptFoto(k).datum):'Noch kein Foto'))))),
     nach&&o.art!=='fach'&&h('a',{class:'btn',href:'#/ort/'+nach.id},'Weiter zu '+nach.name),
     teil.length>1&&h('button',{class:'main',onclick:()=>teileFotos(teil)},'Alle '+teil.length+' Fotos teilen')];
